@@ -1,0 +1,15 @@
+@inject Store Db
+@{ var ags = Db.Agreements(); var tabs = new[] { "All", "Open", "Booked", "In transit", "Delivered" };
+   var rows = Loads.Select(l => (l, s: StatusOf(l, ags.FirstOrDefault(a => a.LoadId == l.Id)))).ToList();
+   var vis0 = rows.Where(r => cur == "All" || r.s == cur).ToList(); var vis = showAll ? vis0 : vis0.Take(8).ToList(); }
+<div class="card tbl">
+  <div class="row"><div><h3>Shipment activities</h3><span class="mut sm">Latest orders and their status</span></div>
+    <div class="pills">@foreach (var t in tabs) { <button class="@(cur == t ? "on" : "")" @onclick="() => cur = t">@t <small>@(t == "All" ? rows.Count : rows.Count(r => r.s == t))</small></button> }</div></div>
+  <div class="scr"><table><thead><tr><th>Order ID</th><th>Cargo</th><th>Route</th><th>Weight</th><th>Market price</th><th>Status</th></tr></thead><tbody>
+    @foreach (var (l, s) in vis) { <tr><td data-label="Order"><b>#@l.Id</b></td><td data-label="Cargo">@l.Cargo</td><td data-label="Route">@l.Origin → @l.Dest</td><td data-label="Weight">@Num(l.Kg) kg</td><td data-label="Market price">@Eur(MarketPrice(l.Origin, l.Dest))</td><td data-label="Status"><span class="st @Css(s)">@s</span></td></tr> }
+  </tbody></table>
+  @if (!vis.Any()) { <p class="mut" style="text-align:center;padding:18px">Nothing here yet.</p> }
+  @if (!showAll && vis0.Count > 8) { <button class="btn o" @onclick="() => showAll = true">Show all @vis0.Count</button> }
+  </div>
+</div>
+@code { [Parameter] public List<Load> Loads { get; set; } = []; string cur = "All"; bool showAll; }

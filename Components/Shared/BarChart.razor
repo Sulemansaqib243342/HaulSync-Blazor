@@ -1,0 +1,22 @@
+@{ var max = Math.Max(1, Values.Max()); var labels = Enumerable.Range(0, 7).Select(i => DateTime.Now.AddDays(i - 6).ToString("ddd", System.Globalization.CultureInfo.GetCultureInfo("en-GB"))).ToArray(); }
+<div class="card">
+  <div class="row"><div><h3>@Title</h3><span class="mut sm">Last 7 days</span></div>
+    <span class="lg"><i style="background:var(--ink)"></i>Active <i style="background:var(--soft)"></i>Completed</span></div>
+  <div class="chart">
+    @foreach (var y in new[] { 100, 75, 50, 25, 0 }) { <div class="gl" style="bottom:@y%"><span>@y%</span></div> }
+    <div class="bars">
+      @for (int i = 0; i < Values.Length; i++)
+      { var h = Values[i] * 100.0 / max; var h1 = Pct(h); var h2 = Pct(h * .62); <div class="bp"><i style="height:@h1%" title="@Values[i]"></i><i style="height:@h2%"></i><em>@labels[i]</em></div> }
+    </div>
+  </div>
+</div>
+@code {
+    static string Pct(double v) => v.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+    [Parameter] public string Title { get; set; } = ""; [Parameter] public int[] Values { get; set; } = new int[7];
+    /// <summary>Counts agreements created on each of the last 7 days.</summary>
+    public static int[] WeekCounts(IEnumerable<Agreement> list)
+    {
+        var l = list.ToList(); var today = DateTime.Today;
+        return Enumerable.Range(0, 7).Select(i => { var s = today.AddDays(i - 6); return l.Count(a => a.Created.ToLocalTime() >= s && a.Created.ToLocalTime() < s.AddDays(1)); }).ToArray();
+    }
+}

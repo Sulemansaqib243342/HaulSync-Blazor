@@ -1,0 +1,16 @@
+<div class="modal" @onclick="() => OnClose.InvokeAsync()"><div class="card" @onclick:stopPropagation="true">
+  <h3 style="font-size:18px">Freight agreement @L.Id</h3>
+  <p>@L.Origin → @L.Dest · @L.Cargo · @Num(L.Kg) kg</p>
+  <p><b>Carrier:</b> @Carrier<br><b>Shipper:</b> @Shipper<br><b>Agreed price:</b> @Eur(Price) @if (Ret) { <span class="tag o1">Return rate −20%</span> }</p>
+  <p class="mut">The carrier delivers within the agreed window; the shipper pays within 14 days of proof of delivery. Governed by German law (HGB §407 ff.).</p>
+  <label class="check"><input type="checkbox" @bind="ok" /> I accept these terms</label>
+  <input class="in" @bind="name" @bind:event="oninput" placeholder="Type your full name to sign" autocomplete="off" />
+  <div class="row"><button class="btn o" @onclick="() => OnClose.InvokeAsync()">Cancel</button>
+    <button class="btn b" disabled="@(!(ok && name.Trim().Length >= 3))" @onclick="() => OnSign.InvokeAsync(name.Trim())">Sign agreement</button></div>
+</div></div>
+@code {
+    [Parameter] public Load L { get; set; } = default!; [Parameter] public string Carrier { get; set; } = ""; [Parameter] public string Shipper { get; set; } = "";
+    [Parameter] public int Price { get; set; } [Parameter] public bool Ret { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; } [Parameter] public EventCallback<string> OnSign { get; set; }
+    bool ok; string name = "";
+}

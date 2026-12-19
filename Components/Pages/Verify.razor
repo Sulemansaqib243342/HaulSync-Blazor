@@ -1,0 +1,74 @@
+@page "/verify"
+@inject SessionState S
+@inject Store Db
+@inject AccountService Acc
+@inject LiveBus Bus
+@inject IWebHostEnvironment Env
+@inject NavigationManager Nav
+@implements IDisposable
+@if (S.Me != null)
+{
+    var u = S.Me; var drv = u.Role == "driver";
+    var docs = drv ? new[] { "ID card", "Proof of address", "Photos of your truck", "Profile picture" } : new[] { "Business registration", "Legal document proving validity", "ID card of the owner", "Photos of your business" };
+    <div class="auth"><div class="card" style="width:min(560px,100%)">
+      <img src="logo.png" class="logo" style="display:block" alt="HAULSYNC" />
+      @if (u.Verify == "Pending")
+      {
+          var uploaded = Db.DocsOf(u.Id);
+          <h3 style="font-size:20px">Waiting for Admin approval</h3>
+          <p class="mut">Thank you, @u.FirstName. Your @(drv ? "driver" : "vendor") documents have been submitted and are under review by the Dispatcher / Admin.</p>
+          @foreach (var d in uploaded)
+          {
+              <div class="file"><span style="flex:1">⏳ <b>@d.Type</b><br><small class="mut">@d.FileName</small></span><span class="badge y">@d.Status</span></div>
+          }
+          <div class="row"><button class="btn o" @onclick="Logout">Log out</button><button class="btn b" @onclick="CheckStatus">Check status</button></div>
+      }
+      else
+      {
+          <h3 style="font-size:20px">Verify your details</h3>
+          @if (u.Verify == "Rejected") { <p class="err">Your previous documents were rejected by the Admin. Please re-upload clear documents.</p> }
+          @if (err != null) { <p class="err">@err</p> }
+          <p class="mut">Welcome @u.FirstName. Upload these @(drv ? "driver" : "vendor") documents to unlock your portal.</p>
+          @for (int i = 0; i < docs.Length; i++)
+          {
+              var idx = i;
+              <div class="file"><span style="flex:1">@(files.ContainsKey(idx) ? "✅" : "📄") <b>@docs[idx]</b><br><small class="mut">@(files.GetValueOrDefault(idx)?.Name ?? "")</small></span>
+                <label class="btn o" style="cursor:pointer">@(files.ContainsKey(idx) ? "Replace" : "Upload")<InputFile hidden OnChange="e => Picked(idx, e)" accept="image/*,.pdf" /></label></div>
+          }
+          <div class="row"><button class="btn o" @onclick="Logout">Log out</button><button class="btn b" disabled="@(files.Count < docs.Length || saving)" @onclick="() => Submit(docs)">@(saving ? "Uploading…" : "Submit documents")</button></div>
+      }
+    </div></div>
+}
+@code {
+    protected override void OnInitialized() { Bus.Changed += OnBus; if (S.Me == null) Nav.NavigateTo("/"); else if (S.Me.Verify == "Approved") Nav.NavigateTo(S.Home); }
+    void OnBus() => InvokeAsync(() => { S.Refresh(); if (S.Me?.Verify == "Approved") Nav.NavigateTo(S.Home); else StateHasChanged(); });
+    readonly Dictionary<int, IBrowserFile> files = new();
+    bool saving; string? err;
+    void Picked(int i, InputFileChangeEventArgs e) => files[i] = e.File;
+    async Task Submit(string[] docs)
+    {
+        saving = true; err = null;
+        try
+        {
+            var dir = Path.Combine(Env.WebRootPath, "uploads", S.Me!.Id.ToString());
+            Directory.CreateDirectory(dir);
+            var saved = new List<(string Type, string File)>();
+            for (int i = 0; i < docs.Length; i++)
+            {
+                var f = files[i];
+                var safe = $"{i + 1}_{Path.GetFileName(f.Name)}";
+                var full = Path.Combine(dir, safe);
+                await using var fs = File.Create(full);
+                await f.OpenReadStream(5 * 1024 * 1024).CopyToAsync(fs);
+                saved.Add((docs[i], safe));
+            }
+            Acc.SubmitDocuments(S.Me!, saved);
+            S.Refresh();
+        }
+        catch (Exception ex) { err = "Upload failed: " + ex.Message; }
+        finally { saving = false; }
+    }
+    void CheckStatus() { S.Refresh(); if (S.Me?.Verify == "Approved") Nav.NavigateTo(S.Home); }
+    async Task Logout() { await S.LogoutAsync(); Nav.NavigateTo("/auth/logout", forceLoad: true); }
+    public void Dispose() => Bus.Changed -= OnBus;
+}

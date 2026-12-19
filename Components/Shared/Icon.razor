@@ -1,0 +1,6 @@
+<svg width="@Size" height="@Size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">@((MarkupString)Path)</svg>
+@code {
+    [Parameter] public string Name { get; set; } = "grid";
+    [Parameter] public int Size { get; set; } = 18;
+    string Path => Icons.Paths.TryGetValue(Name, out var p) ? p : Icons.Paths["grid"];
+}

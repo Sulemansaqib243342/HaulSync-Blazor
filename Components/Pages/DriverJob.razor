@@ -1,0 +1,48 @@
+@page "/driver/job"
+@inherits RolePage
+@inject Store Db
+@inject AgreementService Svc
+@implements IDisposable
+@if (Allowed)
+{
+    var a = Db.Agreements().LastOrDefault(x => x.DriverId == Me.Id); var l = a == null ? null : Db.LoadById(a.LoadId);
+    if (a == null || l == null) { <h1>Live job</h1><div class="card">No active job. Accept a matching load first.</div> }
+    else
+    {
+        var transit = a.Step == "InTransit";
+        var vend = Db.UserById(a.VendorId);
+        <h1>Live job</h1>
+        <div class="g g2 mb"><div class="card">
+            <div class="row"><h3>@l.Origin → @l.Dest</h3><span class="tag g1">@Eur(a.Price)</span></div>
+            <p class="mut sm" style="margin:4px 0 10px">Shipper: <b>@(vend?.Business ?? vend?.FullName ?? l.Vendor)</b>@(vend?.Phone != null ? " · " + vend.Phone : "")</p>
+            @foreach (var s in Steps) { <div class="step @(StepIdx(s) <= StepIdx(a.Step) ? "d" : "")"><u></u>@(s == "Unloading" ? "Unloading at destination" : StepLabel(s))</div> }
+            <div class="row" style="margin-top:12px">
+              <button class="btn b" disabled="@(a.Step == "Delivered" || (transit && a.Progress < 1))" @onclick="() => Svc.Advance(a.Id)">
+                @(a.Step == "Delivered" ? "Delivered ✓" : transit && a.Progress < 1 ? "Driving…" : "Mark: " + StepLabel(Steps[StepIdx(a.Step) + 1]))</button>
+              @if (a.Step != "Delivered")
+              { <a class="btn o" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=@Uri.EscapeDataString(StepIdx(a.Step) < 2 ? l.PickupAddress : l.DeliveryAddress)"><Icon Name="nav" Size="16" /> Navigate</a> }
+              @if (transit) { <button class="btn o" @onclick="ToggleSim">@(sim != null ? "Stop simulation" : "Simulate drive")</button> }
+            </div>
+            @if (a.Step == "Delivered")
+            { <div class="card" style="background:var(--bg);margin-top:14px"><b>Heading home the same day?</b><p class="mut sm">You are now in @Me.City. Choose a return destination to see loads along the way.</p><a class="btn" href="/driver/loads">Find return loads</a></div> }
+          </div>
+          <TrackCard Ag="a" /></div>
+        <ChatBox AgreementId="a.Id" />
+    }
+}
+@code {
+    protected override string? Role => "driver";
+    static readonly string[] Steps = Geo.Steps; System.Threading.Timer? sim;
+    void ToggleSim()
+    {
+        if (sim != null) { sim.Dispose(); sim = null; return; }
+        // every 1.2 seconds move the truck 5% closer (replaces setInterval in the HTML version)
+        sim = new System.Threading.Timer(_ => InvokeAsync(() =>
+        {
+            var a = Db.Agreements().LastOrDefault(x => x.DriverId == Me.Id);
+            if (a == null || a.Step != "InTransit" || a.Progress >= 1) { sim?.Dispose(); sim = null; } else Svc.Tick(a.Id);
+            StateHasChanged();
+        }), null, 0, 1200);
+    }
+    public void Dispose() => sim?.Dispose();
+}

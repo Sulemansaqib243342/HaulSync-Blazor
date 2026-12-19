@@ -1,0 +1,33 @@
+@inject Store Db
+@inject IJSRuntime JS
+@if (Ag == null)
+{
+    <div class="card"><h3>Tracking delivery</h3><p class="mut">No active shipment yet. Sign an agreement to start live tracking.</p></div>
+}
+else
+{
+    var l = Db.LoadById(Ag.LoadId)!;
+    var evs = Db.EventsOf(Ag.Id).TakeLast(3).Reverse().ToList();
+    <div class="card"><div class="row"><h3>Tracking delivery</h3><span class="tag">#@l.Id</span></div>
+      <div id="@mapId" style="height:210px;border-radius:12px;margin:10px 0;z-index:1"></div>
+      <div class="meta"><span>@StepLabel(Ag.Step)</span><span>ETA @Tm(Ag.Eta)</span></div>
+      @foreach (var e in evs) { <p class="mut sm" style="margin:6px 0 0">@Tm(e.Time) · @e.Title</p> }
+    </div>
+}
+@code {
+    [Parameter] public Agreement? Ag { get; set; }
+    readonly string mapId = "hsmap-" + Guid.NewGuid().ToString("N")[..8];
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Ag == null) return;
+        var l = Db.LoadById(Ag.LoadId);
+        if (l == null) return;
+        var o = C(l.Origin); var d = C(l.Dest);
+        var q = Ag.Step == "InTransit" ? Ag.Progress : StepIdx(Ag.Step) > 2 ? 1 : 0;
+        var cLat = o.Lat + (d.Lat - o.Lat) * q;
+        var cLon = o.Lon + (d.Lon - o.Lon) * q;
+        try { await JS.InvokeVoidAsync("hsMapRender", mapId, o.Lat, o.Lon, l.Origin, d.Lat, d.Lon, l.Dest, cLat, cLon, StepLabel(Ag.Step)); }
+        catch { /* ignore JS interop during dispose */ }
+    }
+}

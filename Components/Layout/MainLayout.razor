@@ -1,0 +1,67 @@
+@inherits LayoutComponentBase
+@inject SessionState S
+@inject Store Db
+@inject AgreementService Svc
+@inject LiveBus Bus
+@inject NavigationManager Nav
+@implements IDisposable
+
+@if (!ready) { <div class="loading">Loading…</div> }
+else if (S.Me == null || S.Me.Role != "dispatcher" && S.Me.Verify != "Approved") { @Body }
+else
+{
+    var u = S.Me; var items = NavItems(u.Role); var path = "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0].Trim('/');
+    var mine = Db.NotificationsOf(u.Id); var unread = mine.Count(n => !n.Read); string lastG = "";
+    bool IsOn(string href) => href is "/driver" or "/vendor" or "/dispatch" ? path == href : path == href || path.StartsWith(href + "/");
+    <div class="app">
+      <aside>
+        <img src="logo.png" class="logo" alt="HAULSYNC" />
+        <nav>
+          @foreach (var (href, label, ic, g) in items)
+          {
+              if (g != lastG) { if (g != "") { <div class="navg">@g</div> } lastG = g; }
+              <a class="nv @(IsOn(href) ? "on" : "")" href="@href" title="@label"><Icon Name="@ic" /><span>@label</span></a>
+          }
+        </nav>
+        <button class="nv" title="Log out" @onclick="Logout"><Icon Name="out" /><span>Log out</span></button>
+      </aside>
+      <main>
+        <div class="top">
+          <div class="live"><i></i><span>Live<span class="hide-s"> · Germany network</span></span></div>
+          <div class="row" style="position:relative;flex-wrap:nowrap">
+            <button class="ib" aria-label="Notifications" @onclick="() => bell = !bell"><Icon Name="bell" />@if (unread > 0) { <span class="bcount">@unread</span> }</button>
+            <a class="pillu" href="/profile" aria-label="Profile"><span class="av">@u.FirstName[0]</span><div><b>@u.FullName</b><small>@u.Role</small></div></a>
+            @if (bell)
+            {
+                <div class="pop"><div class="row"><b>Notifications</b><button class="btn o" style="padding:6px 12px" @onclick="MarkRead">Mark all read</button></div>
+                  @foreach (var n in mine.Take(8)) { <a class="nitem @(n.Read ? "" : "unread")" href="@(n.Link ?? "#")" @onclick="() => bell = false"><span class="nk @n.Kind"></span><span style="flex:1">@n.Text<br><small class="mut">@Ago(n.Created)</small></span></a> }
+                  @if (mine.Count == 0) { <p class="mut sm">You are all caught up.</p> }</div>
+            }
+          </div>
+        </div>
+        @Body
+      </main>
+    </div>
+    <AssistantBot />
+}
+
+@code {
+    bool ready, bell;
+    protected override async Task OnInitializedAsync() { S.Changed += Rerender; Bus.Changed += OnBus; await S.RestoreAsync(); ready = true; Nav.LocationChanged += OnLoc; }
+    void Rerender() => InvokeAsync(StateHasChanged);
+    void OnBus() => InvokeAsync(() => { S.Refresh(); StateHasChanged(); });
+    void OnLoc(object? s, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) { bell = false; S.Refresh(); }
+    void MarkRead() { Db.MarkAllRead(S.Me!.Id); }
+    async Task Logout() { await S.LogoutAsync(); Nav.NavigateTo("/auth/logout", forceLoad: true); }
+    public void Dispose() { S.Changed -= Rerender; Bus.Changed -= OnBus; Nav.LocationChanged -= OnLoc; }
+
+    static List<(string Href, string Label, string Icon, string Group)> NavItems(string role) => role switch
+    {
+        "driver" => [("/driver", "Overview", "grid", ""), ("/driver/loads", "Matching loads", "box", ""), ("/driver/job", "Live job", "pin", ""), ("/driver/truck", "My truck", "truck", "Fleet"),
+                     ("/orders", "Orders", "list", "Fleet"), ("/invoices", "Earnings", "euro", "Money"), ("/profile", "Profile", "user", "Account")],
+        "vendor" => [("/vendor", "Overview", "grid", ""), ("/vendor/trucks", "Find trucks", "truck", ""), ("/vendor/post", "Post shipment", "plus", ""), ("/orders", "Orders", "list", "Shipments"),
+                     ("/vendor/tracking", "Live tracking", "pin", "Shipments"), ("/invoices", "Invoices", "doc", "Money"), ("/profile", "Profile", "user", "Account")],
+        _ => [("/dispatch", "Dashboard", "grid", ""), ("/orders", "Orders", "list", ""), ("/dispatch/bookings", "Dispatch board", "box", ""), ("/dispatch/inbox", "Inbox", "mail", ""),
+              ("/dispatch/fleet", "Vehicles", "truck", "Fleet"), ("/invoices", "Invoices", "doc", "Money"), ("/profile", "Profile", "user", "Account")],
+    };
+}

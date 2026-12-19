@@ -1,0 +1,20 @@
+@page "/dispatch/fleet"
+@inherits RolePage
+@inject Store Db
+@if (Allowed)
+{
+    var vs = Db.Vehicles(); var q = search.ToLower(); var shown = vs.Where(v => (status == "" || v.Status == status) && (q == "" || (v.Plate + " " + v.Model + " " + Db.UserById(v.DriverId)?.FullName).ToLower().Contains(q))).ToList();
+    <div class="hd"><div><span class="mut">Manage and monitor all your fleet vehicles in one place.</span><h1>Vehicles</h1></div>
+      <div class="fleetk">@foreach (var k in new[] { ("Total vehicles", vs.Count), ("On route", vs.Count(v => v.Status == "OnRoute")), ("Loading", vs.Count(v => v.Status == "Loading")), ("Maintenance", vs.Count(v => v.Status == "Maintenance")) })
+        { <div class="kpi small"><small>@k.Item1</small><b>@k.Item2</b></div> }</div></div>
+    <div class="card" style="margin-bottom:16px"><div class="row"><h3 style="margin:0">Vehicles list</h3><div class="row">
+      <div class="pills"><button class="@(status == "" ? "on" : "")" @onclick='() => status = ""'>All</button>
+        @foreach (var s in new[] { "OnRoute", "Loading", "Idle", "Maintenance" }) { <button class="@(status == s ? "on" : "")" @onclick="() => status = s">@(s == "OnRoute" ? "On route" : s)</button> }</div>
+      <input class="in" style="width:220px;margin:0" placeholder="Search vehicles…" @bind="search" @bind:event="oninput" /></div></div></div>
+    <div class="vgrid">@foreach (var v in shown) { var d = Db.UserById(v.DriverId)!; var a = Db.Agreements().LastOrDefault(x => x.DriverId == v.DriverId); var act = a != null && a.Step != "Delivered"; var l = act ? Db.LoadById(a!.LoadId) : null; var pct = act ? (int)Math.Round(Overall(a!) * 100) : 0;
+      <div class="card vc @(v.Status == "OnRoute" ? "sel" : "")"><div class="row"><div><b>@v.Model</b><br><small class="mut">@v.Plate</small></div><span class="vs @v.Status">@(v.Status == "OnRoute" ? "On route" : v.Status)</span></div>
+        <div class="contact" style="margin:6px 0"><Avatar Name="@d.FullName" /><div style="flex:1;min-width:0"><small class="mut">Driver · updated @Ago(v.Updated)</small><br><b>@d.FullName</b></div></div>
+        @if (l != null) { <div class="row"><small>@l.Origin</small><small>@l.Dest</small></div> }
+        <div class="pbar"><i style="width:@pct%"></i></div></div> }</div>
+}
+@code { protected override string? Role => "dispatcher"; string status = "", search = ""; }

@@ -1,0 +1,11 @@
+@page "/dispatch/inbox"
+@inherits RolePage
+@inject Store Db
+@if (Allowed)
+{
+    var mails = Db.Mails();
+    <h1>Dispatcher inbox</h1>
+    @if (mails.Count == 0) { <div class="card">No agreements yet. When a vendor and a driver agree a price, the booking email lands here.</div> }
+    else { <div class="g">@foreach (var m in mails) { <div class="mail"><p class="mut" style="font-size:12px;margin:0 0 8px">To: @m.ToAddress · @m.Sent.ToLocalTime().ToString("g", new System.Globalization.CultureInfo("de-DE")) · <b>@m.Subject</b></p>@((MarkupString)m.Html)</div> }</div> }
+}
+@code { protected override string? Role => "dispatcher"; }

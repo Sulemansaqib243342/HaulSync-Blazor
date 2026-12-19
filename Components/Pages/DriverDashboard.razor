@@ -1,0 +1,26 @@
+@page "/driver"
+@inherits RolePage
+@inject Store Db
+@inject MatchingService Match
+@if (Allowed)
+{
+    var jobs = Db.Agreements().Where(a => a.DriverId == Me.Id).ToList(); var active = jobs.LastOrDefault(); var done = jobs.Where(a => a.Step == "Delivered").ToList();
+    var earned = 4820 + done.Sum(a => (double)a.Price); var near = Me.Available ? Match.LoadsFor(Me).Count : 0;
+    <Hello User="Me" />
+    <div class="card hero row"><div><b class="big">@(Me.Available ? "You are online" : "You are offline")</b>
+        <p class="mut" style="margin:4px 0 0">@(Me.Available ? "Visible to shippers within 150 miles of " + Me.City + "." : "Go online to receive loads within 150 miles.")</p></div>
+      <div class="row"><select class="in sel" value="@Me.City" @onchange="CityChanged">@foreach (var c in Cities) { <option value="@c.Name" selected="@(c.Name == Me.City)">@c.Name · @c.State</option> }</select>
+        <button class="sw @(Me.Available ? "on" : "")" role="switch" aria-checked="@Me.Available" aria-label="Available for loads" @onclick="Toggle"><i></i></button></div></div>
+    <div class="g g4 mb">
+      <StatCard Label="Earnings (month)" Value="@Eur(earned)" Delta="+8,4%" Ic="truck" /><StatCard Label="Completed jobs" Value="@((23 + done.Count).ToString())" Delta="+2" Ic="box" />
+      <StatCard Label="Loads within 150 mi" Value="@near.ToString()" Delta="@(Me.Available ? "live" : "offline")" Ic="pin" /><StatCard Label="Truck" Value="@Me.Kind" Delta="@Me.City" Ic="euro" />
+    </div>
+    <div class="g g3"><div class="span2"><BarChart Title="Shipments statistics" Values="BarChart.WeekCounts(jobs)" /></div>
+      <div class="g"><Gauge Title="Earnings this month" Value="@Eur(earned)" Pct="@Math.Min(92, (int)Math.Round(earned / 90))" /><TrackCard Ag="active" /></div></div>
+    <ActivityTable Loads="Db.Loads()" />
+}
+@code {
+    protected override string? Role => "driver";
+    void Toggle() { Me.Available = !Me.Available; Db.UpdateUser(Me); }
+    void CityChanged(ChangeEventArgs e) { Me.City = e.Value?.ToString() ?? Me.City; Me.Lat = null; Me.Lon = null; Db.UpdateUser(Me); }
+}

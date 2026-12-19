@@ -1,0 +1,63 @@
+@page "/dispatch"
+@inherits RolePage
+@inject Store Db
+@inject AgreementService Svc
+@inject AccountService Acc
+@if (Allowed)
+{
+    var ags = Db.Agreements(); var loads = Db.Loads(); var users = Db.Users(); var vehicles = Db.Vehicles(); var now = DateTime.UtcNow;
+    var live = ags.Where(a => StepIdx(a.Step) > 0 && a.Step != "Delivered").ToList(); var active = ags.Where(a => a.Step != "Delivered").ToList(); var late = active.Count(a => a.Eta < now);
+    var unslotted = ags.Where(a => a.Slot == null && a.Step == "Accepted").ToList(); var toConfirm = ags.Where(a => a.Slot != null && !a.SlotConfirmed && a.Step != "Delivered").ToList();
+    var pending = users.Where(x => x.Verify == "Pending").ToList(); var openLoads = loads.Count(l => l.Status == "Open"); var att = late + unslotted.Count + toConfirm.Count;
+    var feat = live.OrderByDescending(a => a.Created).FirstOrDefault() ?? active.FirstOrDefault() ?? ags.LastOrDefault(); var fl = feat == null ? null : Db.LoadById(feat.LoadId);
+    <div class="hd"><div><span class="mut">@DateTime.Now.ToString("dddd d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-GB")) · @Tm(now)</span><h1>Good @(DateTime.Now.Hour < 12 ? "morning" : "day"), @Me.FirstName</h1>
+        <span class="mut">Here’s what needs your attention across today’s operation.</span></div><div class="row"><a class="btn" href="/dispatch/bookings">Review bookings</a></div></div>
+    <div class="card kpis">
+      <div class="kpi"><small>Active loads</small><b>@(openLoads + active.Count) <span class="badge g">@openLoads open</span></b><span class="mut sm">@loads.Count loads in total</span></div>
+      <div class="kpi"><small>In transit</small><b>@live.Count <span class="badge">live</span></b><span class="mut sm">@vehicles.Count(v => v.Status == "OnRoute") trucks on road</span></div>
+      <div class="kpi"><small>Delivered</small><b>@ags.Count(a => a.Step == "Delivered") <span class="badge g">done</span></b><span class="mut sm">all time</span></div>
+      <div class="kpi"><small>Late</small><b>@late <span class="badge r">@(late > 0 ? "+" + late : "0")</span></b><span class="mut sm">past their ETA</span></div>
+      <div class="kpi"><small>Need a slot</small><b>@unslotted.Count <span class="badge p">action</span></b><span class="mut sm">@toConfirm.Count to confirm</span></div>
+      <div class="kpi"><small>Exceptions</small><b>@(pending.Count + toConfirm.Count) <span class="badge y">@pending.Count docs</span></b><span class="mut sm">open items</span></div></div>
+    <div class="split mb">
+      <div class="card feat">@if (feat == null || fl == null) { <h3>Featured shipment</h3><p class="mut">No shipments yet.</p> } else {
+          <div class="row"><span class="tag p">Featured shipment · @Ago(feat.Created)</span><div><small class="mut">ETA now</small><div class="big2">@Tm(feat.Eta)</div></div></div>
+          <h2 class="rt2">@fl.Origin to @fl.Dest <span class="badge @(feat.Eta < now ? "r" : "g")">@(feat.Eta < now ? "At risk" : "On plan")</span></h2>
+          <small class="mut">@fl.Id · @fl.Vendor · @fl.Pallets pallets</small><div style="margin-top:12px"><TrackCard Ag="feat" /></div> }</div>
+      <div class="card brief"><span class="tag p">Operations brief</span><h3 class="briefh">@(att == 0 ? "Everything is on plan." : att + " items need your attention. The rest of the network is on plan.")</h3>
+        <small class="mut">WHY · CONTRIBUTING CAUSES</small>
+        <ul class="causes"><li><span>@openLoads loads still waiting for a truck</span><i style="width:@Math.Min(100, openLoads * 6)%"></i></li><li><span>@unslotted.Count bookings without a pickup slot</span><i style="width:@Math.Min(100, unslotted.Count * 25)%"></i></li>
+          <li><span>@toConfirm.Count slots waiting for confirmation</span><i style="width:@Math.Min(100, toConfirm.Count * 25)%"></i></li><li><span>@pending.Count accounts waiting for document review</span><i style="width:@Math.Min(100, pending.Count * 40)%"></i></li></ul>
+        <small class="mut">PROPOSED · NEEDS YOUR APPROVAL</small>
+        <button class="act" disabled="@(toConfirm.Count == 0)" @onclick="() => { foreach (var a in toConfirm) Svc.ConfirmSlot(a.Id); }"><span>Confirm @toConfirm.Count pickup slots</span><small>notifies both sides</small></button>
+        <button class="act" disabled="@(unslotted.Count == 0)" @onclick="() => { foreach (var a in unslotted) Svc.SetSlot(a.Id, DateTime.Today.AddDays(1).AddHours(8)); }"><span>Schedule @unslotted.Count bookings for tomorrow 08:00</span><small>adds a slot</small></button>
+        <button class="act" disabled="@(pending.Count == 0)" @onclick="() => { foreach (var u in pending) Acc.Approve(u.Id); }"><span>Approve @pending.Count accounts</span><small>documents checked</small></button></div></div>
+    @if (pending.Count > 0)
+    {
+        <div class="card mb">
+          <div class="row" style="margin-bottom:10px"><h3>Document Approvals (Admin)</h3><span class="badge y">@pending.Count pending</span></div>
+          @foreach (var u in pending)
+          {
+              var uDocs = Db.DocsOf(u.Id);
+              <div class="file" style="align-items:flex-start;flex-wrap:wrap;gap:10px">
+                <div style="flex:1;min-width:220px">
+                  <b>@u.FullName</b> <span class="tag">@u.Role</span><br />
+                  <small class="mut">@u.Email · @u.Phone · @u.State</small><br />
+                  <div class="row" style="gap:6px;margin-top:6px">
+                    @foreach (var d in uDocs)
+                    {
+                        <a class="tag" href="/uploads/@u.Id/@Uri.EscapeDataString(d.FileName)" target="_blank" rel="noopener">📄 @d.Type</a>
+                    }
+                  </div>
+                </div>
+                <div class="row" style="flex-wrap:nowrap">
+                  <button class="btn o sm" @onclick="() => Acc.Reject(u.Id)">Reject</button>
+                  <button class="btn b sm" @onclick="() => Acc.Approve(u.Id)">Approve</button>
+                </div>
+              </div>
+          }
+        </div>
+    }
+    <ActivityTable Loads="loads" />
+}
+@code { protected override string? Role => "dispatcher"; }

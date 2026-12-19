@@ -1,0 +1,41 @@
+@page "/vendor/post"
+@inherits RolePage
+@inject Store Db
+@inject MatchingService Match
+@inject AgreementService Svc
+@if (Allowed)
+{
+    var same = origin == dest; var mi = same ? 0 : Miles(origin, dest); var pal = Math.Max(1, (int)Math.Ceiling((kg > 0 ? kg : 5000) / 650.0)); var o = C(origin);
+    var near = same ? 0 : Db.Users().Count(x => x.Role == "driver" && x.Verify == "Approved" && x.Available && !Match.HasActive(x.Id) && Match.Position(x) is { } p && MilesLL(p.Lat, p.Lon, o.Lat, o.Lon) <= Radius);
+    <h1>Post a shipment</h1>
+    <div class="g g32"><div class="card formcard">
+      <div class="g2f"><label class="field"><span>Pickup city</span><select class="in" @bind="origin">@foreach (var c in Cities) { <option value="@c.Name">@c.Name · @c.State</option> }</select></label>
+        <label class="field"><span>Delivery city</span><select class="in" @bind="dest">@foreach (var c in Cities) { <option value="@c.Name">@c.Name · @c.State</option> }</select></label></div>
+      <div class="g2f"><label class="field"><span>Pickup address <em>(optional)</em></span><input class="in" @bind="pick" placeholder="Street and number" /></label>
+        <label class="field"><span>Delivery address <em>(optional)</em></span><input class="in" @bind="drop" placeholder="Street and number" /></label></div>
+      <div class="g2f"><label class="field"><span>Cargo</span><select class="in" @bind="cargo">@foreach (var c in CargoKinds) { <option>@c</option> }</select></label>
+        <label class="field"><span>Weight (kg)</span><input class="in" type="number" min="100" @bind="kg" @bind:event="oninput" placeholder="e.g. 5000" /></label></div>
+      <div class="checks"><label class="check"><input type="checkbox" @bind="fragile" /> Fragile cargo</label><label class="check"><input type="checkbox" @bind="urgent" /> Urgent</label></div>
+      @if (same) { <p class="err">Pickup and delivery must be different cities.</p> }
+      @if (err != null) { <p class="err">@err</p> }
+      @if (done != null) { <p class="up">Published @done. Trucks within 150 miles can now see it.</p> }
+      <button class="btn block" disabled="@same" @onclick="Publish">Publish shipment</button></div>
+      <div class="card est"><h3>Price estimate</h3><span class="mut sm">Updates as you fill in the form</span>
+        <div class="estrow"><span>Route</span><b>@(same ? "–" : origin + " → " + dest)</b></div><div class="estrow"><span>Distance</span><b>@(same ? "–" : Math.Round(mi) + " mi")</b></div>
+        <div class="estrow"><span>Pallets</span><b>@(kg > 0 ? pal.ToString() : "–")</b></div><div class="estrow"><span>Standard price</span><b class="big2">@(same ? "–" : Eur(MarketPrice(origin, dest)))</b></div>
+        <div class="estrow"><span>Returning trucks</span><b>@(same ? "–" : Eur(ReturnPrice(MarketPrice(origin, dest))))</b></div><div class="estrow"><span>Trucks within 150 mi of pickup</span><b>@near</b></div></div></div>
+}
+@code {
+    protected override string? Role => "vendor";
+    string origin = "Berlin", dest = "München", pick = "", drop = "", cargo = "Pallets"; int kg; bool fragile, urgent; string? err, done;
+    void Publish()
+    {
+        if (kg < 100) { err = "Enter a weight of at least 100 kg."; return; }
+        err = null; var id = Db.NextLoadId(); var pal = Math.Max(1, (int)Math.Ceiling(kg / 650.0));
+        Db.InsertLoad(new Load { Id = id, VendorId = Me.Id, Vendor = Me.Business ?? Me.FullName, Origin = origin, Dest = dest, Cargo = cargo, Kg = kg, Status = "Open",
+            PickupAddress = string.IsNullOrWhiteSpace(pick) ? C(origin).Zip + " " + origin : pick, DeliveryAddress = string.IsNullOrWhiteSpace(drop) ? C(dest).Zip + " " + dest : drop,
+            Pallets = pal, VolumeM3 = Math.Round(pal * 2.2, 1), Fragile = fragile, Urgent = urgent, Created = DateTime.UtcNow });
+        foreach (var d in Db.Users().Where(x => x.Role == "driver" && x.Available)) if (Match.Position(d) is { } p && MilesLL(p.Lat, p.Lon, C(origin).Lat, C(origin).Lon) <= Radius) Svc.Notify(d.Id, $"New load {id}: {origin} → {dest}", "load", "/driver/loads");
+        done = id; kg = 0;
+    }
+}

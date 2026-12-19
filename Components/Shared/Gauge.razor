@@ -1,0 +1,4 @@
+<div class="card"><h3>Analytics</h3><span class="mut sm">@Title</span>
+  <div class="gz"><svg viewBox="0 0 200 110"><path d="M20 100A80 80 0 0 1 180 100" fill="none" stroke="var(--soft)" stroke-width="20" stroke-linecap="round"/>
+    <path d="M20 100A80 80 0 0 1 180 100" fill="none" stroke="var(--b)" stroke-width="20" stroke-linecap="round" pathLength="100" stroke-dasharray="@Math.Clamp(Pct, 0, 100) 100"/></svg><b>@Value</b></div></div>
+@code { [Parameter] public string Title { get; set; } = ""; [Parameter] public string Value { get; set; } = ""; [Parameter] public int Pct { get; set; } }

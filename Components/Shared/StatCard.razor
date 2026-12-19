@@ -1,0 +1,5 @@
+<div class="card stat"><div class="row"><span class="ico"><Icon Name="@Ic" /></span><em class="dl @(Delta.StartsWith("−") || Delta.StartsWith("-") ? "dn" : "")">@Delta</em></div><b>@Value</b><span>@Label</span></div>
+@code {
+    [Parameter] public string Label { get; set; } = ""; [Parameter] public string Value { get; set; } = "";
+    [Parameter] public string Delta { get; set; } = ""; [Parameter] public string Ic { get; set; } = "grid";
+}

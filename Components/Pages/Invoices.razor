@@ -1,0 +1,73 @@
+@page "/invoices"
+@inherits RolePage
+@inject Store Db
+@inject AgreementService Svc
+@inject IJSRuntime JS
+@if (Allowed)
+{
+    var all = Db.Invoices(); var mine = Me.Role == "dispatcher" ? all : all.Where(i => (Me.Role == "vendor" ? i.VendorId : i.DriverId) == Me.Id).ToList();
+    string Shown(Invoice i) => i.Status == "Paid" ? "Paid" : i.Due < DateTime.UtcNow ? "Overdue" : "Sent";
+    var rows = mine.Where(i => cur == "All" || Shown(i) == cur).ToList(); var ags = Db.Agreements();
+    var open = mine.Where(i => i.Status != "Paid").Sum(i => (double)i.Total); var paid = mine.Where(i => i.Status == "Paid").Sum(i => (double)i.Total);
+    <div class="hd"><div><span class="mut">@(Me.Role == "driver" ? "Earnings and settlements" : "Money")</span><h1>@(Me.Role == "driver" ? "Earnings" : "Invoices")</h1></div></div>
+    <div class="g g4 mb"><StatCard Label="Open amount" Value="@Eur(open)" Delta="@($"{mine.Count(i => i.Status != "Paid")} invoices")" Ic="euro" /><StatCard Label="Paid" Value="@Eur(paid)" Delta="@($"{mine.Count(i => i.Status == "Paid")} invoices")" Ic="check" />
+      <StatCard Label="Overdue" Value="@mine.Count(i => Shown(i) == "Overdue").ToString()" Delta="@(mine.Any(i => Shown(i) == "Overdue") ? "action" : "none")" Ic="clock" /><StatCard Label="VAT (19%)" Value="@Eur(mine.Sum(i => (double)i.Vat))" Delta="included" Ic="doc" /></div>
+    <div class="card tbl"><div class="row"><div><h3>Invoices</h3><span class="mut sm">Created automatically when a delivery is completed</span></div>
+        <div class="pills">@foreach (var t in new[] { "All", "Sent", "Paid", "Overdue" }) { <button class="@(cur == t ? "on" : "")" @onclick="() => cur = t">@t</button> }</div></div>
+      <div class="scr"><table><thead><tr><th>Number</th><th>Order</th><th>Issued</th><th>Due</th><th>Net</th><th>VAT</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>
+        @foreach (var i in rows) { var s = Shown(i);
+          <tr><td data-label="Number"><b>@i.Number</b></td><td data-label="Order">@ags.FirstOrDefault(a => a.Id == i.AgreementId)?.LoadId</td><td data-label="Issued">@D1(i.Issued)</td><td data-label="Due">@D1(i.Due)</td>
+            <td data-label="Net">@Eur(i.Net)</td><td data-label="VAT">@Eur(i.Vat)</td><td data-label="Total"><b>@Eur(i.Total)</b></td><td data-label="Status"><span class="st @(s == "Paid" ? "Delivered" : s == "Overdue" ? "Open" : "Booked")">@s</span></td>
+            <td><div class="row" style="gap:6px;flex-wrap:nowrap">
+              <button class="btn o sm" @onclick="() => pdfInv = i">PDF</button>
+              @if (Me.Role == "vendor" && i.Status != "Paid") { <button class="btn b sm" @onclick="() => OpenPay(i)">Pay</button> }
+            </div></td></tr> }
+      </tbody></table>@if (rows.Count == 0) { <p class="mut" style="text-align:center;padding:18px">No invoices yet.</p> }</div></div>
+
+    @if (payInv != null)
+    {
+        <div class="modal"><div class="card">
+          <div class="row"><h3>Card Checkout · @payInv.Number</h3><button class="btn o sm" @onclick="() => payInv = null">Close</button></div>
+          <p class="mut sm">Total due: <b>@Eur(payInv.Total)</b> (incl. 19% VAT)</p>
+          <label class="field"><span>Cardholder name</span><input class="in" @bind="cardName" placeholder="Greta Hoffmann" /></label>
+          <label class="field"><span>Card number</span><input class="in" @bind="cardNum" placeholder="4242 4242 4242 4242" /></label>
+          <div class="g2f"><label class="field"><span>Expiry</span><input class="in" @bind="cardExp" placeholder="12/28" /></label><label class="field"><span>CVC</span><input class="in" @bind="cardCvc" placeholder="424" /></label></div>
+          @if (payErr != null) { <p class="err">@payErr</p> }
+          <button class="btn b block" @onclick="ConfirmPay">Pay @Eur(payInv.Total)</button>
+        </div></div>
+    }
+
+    @if (pdfInv != null)
+    {
+        var ag = ags.FirstOrDefault(a => a.Id == pdfInv.AgreementId);
+        var drv = Db.UserById(pdfInv.DriverId); var vend = Db.UserById(pdfInv.VendorId);
+        <div class="modal"><div class="card" style="width:min(560px,100%)">
+          <div class="row"><h3>Invoice @pdfInv.Number</h3><div class="row" style="gap:6px"><button class="btn b sm" @onclick="PrintPdf">Print / Save PDF</button><button class="btn o sm" @onclick="() => pdfInv = null">Close</button></div></div>
+          <div style="border:1px solid var(--soft);border-radius:12px;padding:16px;margin-top:10px">
+            <div class="row"><b>HAULSYNC Logistics</b><span class="st @(pdfInv.Status == "Paid" ? "Delivered" : "Booked")">@pdfInv.Status</span></div>
+            <p class="mut sm">Order: <b>@ag?.LoadId</b> · Issued: @D1(pdfInv.Issued) · Due: @D1(pdfInv.Due)</p>
+            <div class="g2f" style="margin:10px 0">
+              <div><small class="mut">From (Carrier)</small><div><b>@drv?.FullName</b><br /><small class="mut">@drv?.Address</small></div></div>
+              <div><small class="mut">Bill To (Shipper)</small><div><b>@(vend?.Business ?? vend?.FullName)</b><br /><small class="mut">@vend?.Address</small></div></div>
+            </div>
+            <div class="row"><span>Freight Net</span><b>@Eur(pdfInv.Net)</b></div>
+            <div class="row"><span>VAT (19%)</span><b>@Eur(pdfInv.Vat)</b></div>
+            <hr style="border:0;border-top:1px solid var(--soft);margin:8px 0" />
+            <div class="row"><b>Total</b><b>@Eur(pdfInv.Total)</b></div>
+          </div>
+        </div></div>
+    }
+}
+@code {
+    protected override string? Role => null;
+    string cur = "All", cardName = "", cardNum = "4242 4242 4242 4242", cardExp = "12/28", cardCvc = "424";
+    string? payErr;
+    Invoice? payInv, pdfInv;
+    void OpenPay(Invoice i) { payInv = i; cardName = Me.FullName; payErr = null; }
+    void ConfirmPay()
+    {
+        if (string.IsNullOrWhiteSpace(cardName) || cardNum.Replace(" ", "").Length < 12) { payErr = "Enter valid card details."; return; }
+        Svc.PayInvoice(payInv!.Id); payInv = null;
+    }
+    async Task PrintPdf() => await JS.InvokeVoidAsync("print");
+}

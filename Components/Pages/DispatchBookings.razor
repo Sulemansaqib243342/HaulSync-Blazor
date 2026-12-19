@@ -1,0 +1,23 @@
+@page "/dispatch/bookings"
+@inherits RolePage
+@inject Store Db
+@inject AgreementService Svc
+@if (Allowed)
+{
+    var ags = Db.Agreements().OrderByDescending(a => a.Created).ToList();
+    <h1>Bookings</h1>
+    @if (ags.Count == 0) { <div class="card">No bookings yet. They appear here when a driver and a vendor sign an agreement.</div> }
+    else
+    {
+        <div class="g g3">@foreach (var a in ags) { var l = Db.LoadById(a.LoadId)!; var d = Db.UserById(a.DriverId)!; var v = Db.UserById(a.VendorId)!;
+          <div class="card"><div class="row"><h3>@l.Origin → @l.Dest</h3><span class="tag g1">@StepLabel(a.Step)</span></div>
+            <p class="mut">@l.Cargo · @Num(l.Kg) kg<br>Carrier: @d.FullName (@d.Kind)<br>Shipper: @(v.Business ?? v.FullName)</p>
+            <p><b>@Eur(a.Price)</b> @if (a.ReturnRate) { <span class="tag o1">Return rate</span> }</p>
+            <input class="in" type="datetime-local" value="@(a.Slot?.ToLocalTime().ToString("yyyy-MM-ddTHH:mm"))" @onchange="e => SetSlot(a.Id, e.Value?.ToString())" />
+            <button class="btn" disabled="@(a.Slot == null || a.SlotConfirmed)" @onclick="() => Svc.ConfirmSlot(a.Id)">@(a.SlotConfirmed ? "✓ Slot confirmed" : "Confirm pickup slot")</button></div> }</div>
+    }
+}
+@code {
+    protected override string? Role => "dispatcher";
+    void SetSlot(Guid id, string? v) => Svc.SetSlot(id, DateTime.TryParse(v, out var t) ? DateTime.SpecifyKind(t, DateTimeKind.Local) : null);
+}

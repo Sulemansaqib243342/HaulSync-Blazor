@@ -1,0 +1,117 @@
+@inject Store Db
+@inject MatchingService Match
+@inject SessionState S
+
+@if (S.Me != null)
+{
+    <div style="position:fixed;right:20px;bottom:20px;z-index:60">
+      @if (open)
+      {
+          <div class="card" style="width:min(360px,calc(100vw - 32px));box-shadow:0 16px 40px rgba(0,0,0,.22);padding:14px">
+            <div class="row" style="margin-bottom:8px">
+              <b>HaulSync Assistant</b>
+              <button class="btn o sm" @onclick="() => open = false">Close</button>
+            </div>
+            <div class="chat" style="height:220px">
+              @foreach (var m in history)
+              {
+                  <div class="msg @(m.Mine ? "me" : "")"><small>@(m.Mine ? "You" : "Assistant")</small><div>@m.Text</div></div>
+              }
+            </div>
+            <div class="row" style="gap:6px;margin-top:8px">
+              @foreach (var q in QuickPrompts())
+              {
+                  <button class="tag" style="border:0;cursor:pointer" @onclick="() => Ask(q)">@q</button>
+              }
+            </div>
+            <div class="row" style="flex-wrap:nowrap;margin-top:8px">
+              <input class="in" style="margin:0" placeholder="Ask about loads, jobs, invoices…" @bind="input" @bind:event="oninput" @onkeydown="OnKey" />
+              <button class="btn b sm" @onclick="Send">Ask</button>
+            </div>
+          </div>
+      }
+      else
+      {
+          <button class="btn b" style="box-shadow:0 10px 26px rgba(0,0,0,.2)" @onclick="Open">Assistant</button>
+      }
+    </div>
+}
+
+@code {
+    bool open;
+    string input = "";
+    readonly List<(bool Mine, string Text)> history = [];
+
+    void Open()
+    {
+        open = true;
+        if (history.Count == 0 && S.Me != null)
+            history.Add((false, $"Hi {S.Me.FirstName}! Ask me about your loads, active jobs, invoices, or approvals."));
+    }
+
+    string[] QuickPrompts() => S.Me?.Role switch
+    {
+        "driver" => ["My active job", "Matching loads", "My earnings"],
+        "vendor" => ["My shipments", "Unpaid invoices", "Nearby trucks"],
+        _ => ["Network summary", "Pending approvals", "Open loads"]
+    };
+
+    void OnKey(KeyboardEventArgs e) { if (e.Key == "Enter") Send(); }
+    void Send() { if (!string.IsNullOrWhiteSpace(input)) { var q = input.Trim(); input = ""; Ask(q); } }
+
+    void Ask(string q)
+    {
+        history.Add((true, q));
+        history.Add((false, Reply(q.ToLowerInvariant())));
+    }
+
+    string Reply(string q)
+    {
+        var u = S.Me!;
+        if (q.Contains("job") || q.Contains("active") || q.Contains("shipment"))
+        {
+            if (u.Role == "driver")
+            {
+                var ag = Db.Agreements().LastOrDefault(a => a.DriverId == u.Id && a.Step != "Delivered");
+                if (ag == null) return "You have no active job right now. Open Matching loads to book one.";
+                var l = Db.LoadById(ag.LoadId);
+                return $"Active job {ag.LoadId}: {l?.Origin} → {l?.Dest} ({ag.Step}). Use Live job to message the shipper or advance steps.";
+            }
+            if (u.Role == "vendor")
+            {
+                var mine = Db.Loads().Where(l => l.VendorId == u.Id).ToList();
+                return $"You have {mine.Count} total shipments: {mine.Count(l => l.Status == "Open")} open, {mine.Count(l => l.Status == "Booked")} booked, {mine.Count(l => l.Status == "Delivered")} delivered.";
+            }
+        }
+        if (q.Contains("load") || q.Contains("match"))
+        {
+            if (u.Role == "driver")
+            {
+                var list = Match.LoadsFor(u);
+                return list.Count == 0
+                    ? $"No open loads within 150 miles of {u.City}."
+                    : $"{list.Count} open loads match near {u.City}. Top: {list[0].Id} ({list[0].Origin} → {list[0].Dest}, {list[0].Kg} kg).";
+            }
+            var openLoads = Db.OpenLoads();
+            return $"There are currently {openLoads.Count} open loads across the network.";
+        }
+        if (q.Contains("invoice") || q.Contains("earning") || q.Contains("paid") || q.Contains("money"))
+        {
+            var invs = Db.Invoices().Where(i => u.Role == "dispatcher" || i.VendorId == u.Id || i.DriverId == u.Id).ToList();
+            var sent = invs.Where(i => i.Status == "Sent").Sum(i => i.Total);
+            var paid = invs.Where(i => i.Status == "Paid").Sum(i => i.Total);
+            return $"Invoices summary: {invs.Count} total, {Eur(paid)} paid, {Eur(sent)} pending payment.";
+        }
+        if (q.Contains("truck") || q.Contains("driver"))
+        {
+            var avail = Db.AvailableDrivers();
+            return $"{avail.Count} verified drivers are currently available for dispatch.";
+        }
+        if (q.Contains("approv") || q.Contains("pending") || q.Contains("summary") || q.Contains("network"))
+        {
+            var s = Db.DashboardSummary();
+            return $"Network summary: {s.OpenLoads} open loads, {s.ActiveAgreements} active trips, {s.DeliveredAgreements} delivered, {s.PendingUsers} pending doc approvals, {Eur(s.PaidRevenue)} paid revenue.";
+        }
+        return "I can help with: 'active job', 'matching loads', 'invoices', 'available trucks', or 'network summary'.";
+    }
+}

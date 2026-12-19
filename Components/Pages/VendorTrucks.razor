@@ -1,0 +1,39 @@
+@page "/vendor/trucks"
+@inherits RolePage
+@inject Store Db
+@inject MatchingService Match
+@inject AgreementService Svc
+@if (Allowed)
+{
+    var mine = Db.Loads().Where(l => l.VendorId == Me.Id).ToList();
+    var load = mine.FirstOrDefault(l => l.Id == sel) ?? mine.FirstOrDefault(l => l.Status == "Open") ?? mine.FirstOrDefault();
+    if (load == null) { <h1>Trucks for your load</h1><div class="card">Post a shipment first. <a href="/vendor/post">Post shipment</a></div> }
+    else
+    {
+        var trucks = load.Status == "Open" ? Match.TrucksFor(load) : [];
+        <h1>Trucks for your load</h1>
+        <select class="in" style="max-width:380px" @onchange="e => sel = e.Value?.ToString()">
+          @foreach (var l in mine) { <option value="@l.Id" selected="@(l.Id == load.Id)">@l.Id · @l.Origin → @l.Dest @(l.Status == "Open" ? "" : "(" + l.Status + ")")</option> }</select>
+        @if (load.Status != "Open") { <div class="card">✅ This shipment is already @load.Status.ToLower().</div> }
+        else if (trucks.Count == 0) { <div class="card">No available truck within 150 miles of @load.Origin yet.</div> }
+        else
+        {
+            <div class="g g3">@foreach (var t in trucks)
+            {
+                <div class="card"><div class="row"><h3><Avatar Name="@t.Driver.FullName" />@t.Driver.FullName</h3><span class="tag @(t.Returning ? "o1" : "g1")">@(t.Returning ? "Returning → " + t.Driver.ReturnCity : "Starting fresh")</span></div>
+                  <p class="mut">@t.Driver.Kind · now in @t.Driver.City (@Math.Round(t.Miles) mi from pickup) · @t.Driver.Rating.ToString("0.0") ★</p>
+                  <div class="row"><span><b>@Eur(t.Offer)</b> @if (t.Returning) { <s class="mut">@Eur(t.Market)</s> }</span><button class="btn" @onclick="() => Offer(load, t)">Make offer</button></div></div>
+            }</div>
+        }
+    }
+    @if (offer != null)
+    {
+        <SignModal L="offer.Value.L" Carrier="@($"{offer.Value.T.Driver.FullName} ({offer.Value.T.Driver.Kind})")" Shipper="@(Me.Business ?? Me.FullName)" Price="offer.Value.T.Offer" Ret="offer.Value.T.Returning" OnClose="() => offer = null" OnSign="Signed" />
+    }
+}
+@code {
+    protected override string? Role => "vendor";
+    string? sel; (Load L, TruckMatch T)? offer;
+    void Offer(Load l, TruckMatch t) => offer = (l, t);
+    void Signed(string name) { var o = offer!.Value; offer = null; if (Svc.Sign(o.L.Id, o.T.Driver.Id, name) != null) Nav.NavigateTo("/vendor/tracking"); }
+}

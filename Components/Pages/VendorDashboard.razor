@@ -1,0 +1,17 @@
+@page "/vendor"
+@inherits RolePage
+@inject Store Db
+@inject MatchingService Match
+@if (Allowed)
+{
+    var mine = Db.Loads().Where(l => l.VendorId == Me.Id).ToList(); var ags = Db.Agreements().Where(a => a.VendorId == Me.Id).ToList();
+    var booked = mine.Count(l => l.Status != "Open"); var nearby = mine.Where(l => l.Status == "Open").Sum(l => Match.TrucksFor(l).Count); var spend = ags.Sum(a => (double)a.Price);
+    <Hello User="Me" />
+    <div class="g g4 mb"><StatCard Label="Shipments" Value="@mine.Count.ToString()" Delta="this month" Ic="box" /><StatCard Label="Booked" Value="@booked.ToString()" Delta="confirmed" Ic="truck" />
+      <StatCard Label="Trucks nearby" Value="@nearby.ToString()" Delta="150 mi radius" Ic="pin" /><StatCard Label="Spend" Value="@Eur(spend)" Delta="−20% on returns" Ic="euro" /></div>
+    <div class="banner">💡 Returning trucks accept offers about 20% under the standard price. Look for the “Returning” label under Find trucks.</div>
+    <div class="g g3"><div class="span2"><BarChart Title="Shipments per week" Values="BarChart.WeekCounts(ags)" /></div>
+      <div class="g"><Gauge Title="Booked shipments" Value="@($"{booked}/{Math.Max(mine.Count, 1)}")" Pct="@(mine.Count > 0 ? (int)Math.Round(booked * 100.0 / mine.Count) : 0)" /><TrackCard Ag="ags.LastOrDefault()" /></div></div>
+    <ActivityTable Loads="mine" />
+}
+@code { protected override string? Role => "vendor"; }

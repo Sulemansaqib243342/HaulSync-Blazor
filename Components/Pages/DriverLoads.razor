@@ -1,0 +1,56 @@
+@page "/driver/loads"
+@inherits RolePage
+@inject Store Db
+@inject MatchingService Match
+@inject AgreementService Svc
+@if (Allowed)
+{
+    <h1>Loads near @Me.City</h1>
+    @if (!Me.Available) { <div class="card">Set your status to <b>Available</b> on the overview. Your start location then scans a 150‑mile radius.</div> }
+    else
+    {
+        var list = returns && string.IsNullOrEmpty(Me.ReturnCity) ? [] : Match.LoadsFor(Me, returns);
+        <div class="tabs" style="max-width:420px"><button class="@(!returns ? "on" : "")" @onclick="() => returns = false">Loads near me</button><button class="@(returns ? "on" : "")" @onclick="() => returns = true">Return trip</button></div>
+        @if (returns)
+        {
+            <div class="card row" style="margin-bottom:14px"><span>Heading back to <select class="in sel" style="display:inline-block;margin:0 8px" value="@Me.ReturnCity" @onchange="ReturnChanged">
+              <option value="">Choose a return destination</option>@foreach (var c in Cities) { <option value="@c.Name" selected="@(c.Name == Me.ReturnCity)">@c.Name · @c.State</option> }</select> from <b>@Me.City</b></span>
+              <span class="mut">Return loads are quoted 20% under the market price.</span></div>
+        }
+        var myBids = Db.BidsOfDriver(Me.Id);
+        @if (list.Count > 0) { <div class="g g3">@foreach (var l in list) {
+            var existingBid = myBids.FirstOrDefault(b => b.LoadId == l.Id && b.Status == "Pending");
+            <div>
+              <LoadCard L="l" Driver="Me" Price="Match.OfferFor(Me, l)" Returning="Match.IsReturning(Me, l)" OnAction="Open" />
+              <div class="row" style="margin-top:6px">
+                @if (existingBid != null) { <span class="tag p">Bid sent: @Eur(existingBid.Amount)</span> }
+                else { <button class="btn o sm block" @onclick="() => OpenBid(l)">Place Counter-Offer Bid</button> }
+              </div>
+            </div>
+        }</div> }
+        else { <div class="card">@(returns && string.IsNullOrEmpty(Me.ReturnCity) ? "Pick a return destination to see loads on your way home." : "No loads in range right now.")</div> }
+    }
+    @if (sign != null)
+    {
+        <SignModal L="sign" Carrier="@($"{Me.FullName} ({Me.Kind})")" Shipper="@sign.Vendor" Price="Match.OfferFor(Me, sign)" Ret="Match.IsReturning(Me, sign)" OnClose="() => sign = null" OnSign="Signed" />
+    }
+    @if (bidLoad != null)
+    {
+        <div class="modal"><div class="card">
+          <div class="row"><h3>Counter-Offer · @bidLoad.Id</h3><button class="btn o sm" @onclick="() => bidLoad = null">Close</button></div>
+          <p class="mut sm">@bidLoad.Origin → @bidLoad.Dest · Suggested: <b>@Eur(Match.OfferFor(Me, bidLoad))</b></p>
+          <label class="field"><span>Your bid (€)</span><input class="in" type="number" min="50" @bind="bidAmount" /></label>
+          <label class="field"><span>Note for shipper <em>(optional)</em></span><input class="in" @bind="bidNote" placeholder="e.g. Available for immediate pickup" /></label>
+          <button class="btn b block" @onclick="SubmitBid">Send Bid</button>
+        </div></div>
+    }
+}
+@code {
+    protected override string? Role => "driver";
+    bool returns; Load? sign, bidLoad; decimal bidAmount; string bidNote = "";
+    void Open(Load l) => sign = l;
+    void OpenBid(Load l) { bidLoad = l; bidAmount = Match.OfferFor(Me, l); bidNote = ""; }
+    void SubmitBid() { if (bidLoad != null && bidAmount > 0) { Svc.PlaceBid(bidLoad.Id, Me.Id, bidAmount, bidNote); bidLoad = null; } }
+    void ReturnChanged(ChangeEventArgs e) { Me.ReturnCity = string.IsNullOrEmpty(e.Value?.ToString()) ? null : e.Value!.ToString(); Db.UpdateUser(Me); }
+    void Signed(string name) { var l = sign!; sign = null; if (Svc.Sign(l.Id, Me.Id, name) != null) Nav.NavigateTo("/driver/job"); }
+}

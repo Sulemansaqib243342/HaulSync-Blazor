@@ -1,0 +1,57 @@
+@page "/orders"
+@page "/orders/{Id}"
+@inherits RolePage
+@inject Store Db
+@inject AgreementService Svc
+@if (Allowed)
+{
+    var ags = Db.Agreements(); var all = Db.Loads();
+    var mine = Me.Role == "dispatcher" ? all : Me.Role == "vendor" ? all.Where(l => l.VendorId == Me.Id).ToList() : all.Where(l => ags.Any(a => a.LoadId == l.Id && a.DriverId == Me.Id)).ToList();
+    var rows = mine.Select(l => (l, a: ags.FirstOrDefault(x => x.LoadId == l.Id))).OrderByDescending(r => r.l.Created).ToList();
+    var tabs = new[] { "All", "Open", "Booked", "In transit", "Delivered" };
+    var shown = rows.Where(r => cur == "All" || StatusOf(r.l, r.a) == cur).ToList(); var selRow = shown.FirstOrDefault(r => r.l.Id == Id); if (selRow.l == null) selRow = shown.FirstOrDefault();
+    <div class="hd"><div><span class="mut">Order management</span><h1>Orders</h1></div></div>
+    <div class="otabs">@foreach (var t in tabs) { <button class="@(cur == t ? "on" : "")" @onclick="() => cur = t">@t <small>@(t == "All" ? rows.Count : rows.Count(r => StatusOf(r.l, r.a) == t))</small></button> }</div>
+    <div class="orders"><div class="ogrid">
+      @foreach (var (l, a) in shown) { var st = StatusOf(l, a); var drv = a == null ? null : Db.UserById(a.DriverId);
+        <div class="card oc @(selRow.l != null && selRow.l.Id == l.Id ? "sel" : "")" @onclick='() => Nav.NavigateTo("/orders/" + l.Id)'><div class="row"><b style="font-size:20px">#@l.Id</b><span class="st @Css(st)">@st</span></div>
+          <small class="mut">Delivery address</small><div class="clip">@l.DeliveryAddress</div><small class="mut">ETA</small><div><b>@D1(a?.Eta ?? l.Created.AddDays(3))</b></div><small class="mut">Assigned to</small><div><b>@(drv?.FullName ?? "Not assigned yet")</b></div></div> }
+    </div>
+    @if (selRow.l != null)
+    {
+        var l = selRow.l; var a = selRow.a; var drv = a == null ? null : Db.UserById(a.DriverId); var veh = drv == null ? null : Db.VehicleOf(drv.Id); var st = StatusOf(l, a);
+        var mi = Miles(l.Origin, l.Dest); var ov = a == null ? 0 : Overall(a); var cap = veh?.CapacityKg ?? 24000; var load = Math.Min(100, (int)Math.Round(l.Kg * 100.0 / cap));
+        var idx = a == null ? 0 : 1 + a.Step switch { "Accepted" => 0, "PickedUp" => 1, "InTransit" => 2, "Arrived" or "Unloading" => 3, _ => 4 };
+        <div class="card odetail"><div class="row"><h3 style="font-size:20px;margin:0">Shipment #@l.Id</h3><span class="st @Css(st)">@st</span></div>
+          <div class="g g2" style="margin-top:12px"><div><small class="mut">Delivery address</small><div><b>@l.DeliveryAddress</b></div><small class="mut">Pickup</small><div>@l.PickupAddress</div></div>
+            <div><small class="mut">ETA</small><div><b>@DT(a?.Eta ?? l.Created.AddDays(3))</b></div><small class="mut">Shipper</small><div>@l.Vendor</div></div></div>
+          <Stepper Steps='new[] { "Created", "Assigned", "Picked up", "In transit", "Arrived", "Delivered" }' Cur="idx" />
+          <div class="g g2"><div class="mini"><b>Tracking metrics</b> <small class="mut">@Math.Round(ov * 100)%</small><br><small class="mut">Distance traveled</small><div class="big2">@Num(Math.Round(mi * ov)) mi</div><small class="mut">Route length</small><div>@Num(Math.Round(mi)) mi · @l.Pallets pallets</div></div>
+            <div class="mini"><b>Package details</b><div class="pbar2"><i style="width:@load%"></i></div><small class="mut">@load% of truck capacity</small><br><small class="mut">Weight</small> <b>@Num(l.Kg) kg</b> · <small class="mut">Volume</small> <b>@l.VolumeM3 m³</b><br><small class="mut">Cargo type</small> <b>@l.Cargo</b> @if (l.Fragile) { <span class="tag o1">Fragile</span> } @if (l.Urgent) { <span class="tag">Urgent</span> }</div></div>
+          @if (drv != null && veh != null) { <div class="mini" style="margin-top:12px"><div class="row"><b>Truck @veh.Plate</b><span class="mut sm">@veh.Model</span></div><p>@drv.FullName · @drv.Rating.ToString("0.0") ★ · @drv.Phone</p></div> }
+          @if (a == null && Me.Role == "vendor")
+          {
+              var bids = Db.BidsOfLoad(l.Id).Where(b => b.Status == "Pending").ToList();
+              @if (bids.Count > 0)
+              {
+                  <div class="mini" style="margin-top:12px">
+                    <div class="row"><b>Incoming Driver Bids</b><span class="badge p">@bids.Count pending</span></div>
+                    @foreach (var b in bids)
+                    {
+                        var bd = Db.UserById(b.DriverId);
+                        <div class="file" style="margin-top:8px">
+                          <span style="flex:1"><b>@bd?.FullName</b> (@bd?.Rating.ToString("0.0") ★) · <b>@Eur(b.Amount)</b><br /><small class="mut">@(string.IsNullOrWhiteSpace(b.Note) ? "No note" : b.Note)</small></span>
+                          <div class="row" style="gap:6px;flex-wrap:nowrap">
+                            <button class="btn o sm" @onclick="() => Svc.RejectBid(b.Id)">Decline</button>
+                            <button class="btn b sm" @onclick="() => Svc.AcceptBid(b.Id, Me.FullName)">Accept</button>
+                          </div>
+                        </div>
+                    }
+                  </div>
+              }
+          }
+          <div class="row" style="margin-top:14px">@if (a != null) { <a class="btn b" href="/shipment/@a.Id">Open live tracking</a><a class="btn o" href="/agreement/@a.Id">View agreement</a> } else { <span class="mut sm">Waiting for a truck. Vendors find trucks under “Find trucks”.</span> }</div></div>
+    }
+    </div>
+}
+@code { protected override string? Role => null; [Parameter] public string? Id { get; set; } string cur = "All"; }

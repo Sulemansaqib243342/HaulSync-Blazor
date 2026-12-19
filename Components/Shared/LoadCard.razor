@@ -1,0 +1,15 @@
+@inject Store Db
+@inject MatchingService Match
+<div class="card lc">
+  <div class="row"><span class="tag">#@L.Id</span><span class="tag g1">@Math.Round(Match.MilesToPickup(Driver, L)) mi to pickup</span></div>
+  <div class="rt"><div><b>@L.Origin</b><small>Pickup</small></div><div class="ln"><span>@Math.Round(Miles(L.Origin, L.Dest)) mi</span></div><div class="r"><b>@L.Dest</b><small>Delivery</small></div></div>
+  <div class="meta"><span><Icon Name="box" Size="14" />@L.Cargo</span><span>@Num(L.Kg) kg</span><span>@L.Vendor</span>@if (L.Urgent) { <span>Urgent</span> }</div>
+  <div class="row"><div><b class="big" style="font-size:26px">@Eur(Price)</b>
+      @if (Returning) { <s class="mut sm">@Eur(MarketPrice(L.Origin, L.Dest))</s> <span class="tag o1">−20% return</span> } else { <span class="mut sm">market rate</span> }</div>
+    <button class="btn" @onclick="() => OnAction.InvokeAsync(L)">@ButtonText</button></div>
+</div>
+@code {
+    [Parameter, EditorRequired] public Load L { get; set; } = default!; [Parameter, EditorRequired] public User Driver { get; set; } = default!;
+    [Parameter] public int Price { get; set; } [Parameter] public bool Returning { get; set; }
+    [Parameter] public string ButtonText { get; set; } = "Accept & sign"; [Parameter] public EventCallback<Load> OnAction { get; set; }
+}

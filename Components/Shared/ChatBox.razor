@@ -1,0 +1,17 @@
+@inject Store Db
+@inject AgreementService Svc
+@inject SessionState S
+@{ var me = S.Me!; var msgs = Db.MessagesOf(AgreementId); }
+<div class="card chatbox"><div class="row"><h3>Chat</h3><span class="mut sm">@msgs.Count messages</span></div>
+  <div class="chat">
+    @foreach (var m in msgs) { <div class="msg @(m.SenderId == me.Id ? "me" : "")"><small>@(m.SenderId == me.Id ? "You" : Db.UserById(m.SenderId)?.FirstName) · @Tm(m.Sent)</small><div>@m.Text</div></div> }
+    @if (msgs.Count == 0) { <p class="mut sm">No messages yet. Say hello to the other side.</p> }
+  </div>
+  <div class="row" style="flex-wrap:nowrap;margin-top:10px">
+    <input class="in" style="margin:0" placeholder="Message" autocomplete="off" @bind="text" @bind:event="oninput" @onkeydown="Key" />
+    <button class="btn b" @onclick="Send">Send</button></div></div>
+@code {
+    [Parameter] public Guid AgreementId { get; set; } string text = "";
+    void Send() { Svc.SendMessage(AgreementId, S.Me!.Id, text); text = ""; }
+    void Key(KeyboardEventArgs e) { if (e.Key == "Enter") Send(); }
+}

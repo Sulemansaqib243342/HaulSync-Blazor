@@ -1,0 +1,36 @@
+@page "/shipment/{Id:guid}"
+@inherits RolePage
+@inject Store Db
+@inject AgreementService Svc
+@if (Allowed)
+{
+    var a = Db.AgreementById(Id);
+    if (a == null) { <div class="card">Shipment not found. <a href="/orders">Back to orders</a></div> }
+    else
+    {
+        var l = Db.LoadById(a.LoadId)!; var drv = Db.UserById(a.DriverId)!; var veh = Db.VehicleOf(drv.Id); var events = Db.EventsOf(a.Id);
+        var inv = Db.Invoices().FirstOrDefault(i => i.AgreementId == a.Id); var myRev = Db.Reviews().FirstOrDefault(r => r.AgreementId == a.Id && r.FromUserId == Me.Id);
+        var ov = Overall(a); var mi = Miles(l.Origin, l.Dest); var left = mi * (1 - ov); var mk = MarketPrice(l.Origin, l.Dest);
+        var eta = a.Step == "Delivered" ? "Delivered" : (int)(left / 45) + " h " + ((int)(left / 45 * 60) % 60).ToString("00") + " min";
+        <div class="hd"><div><span class="mut">@(Me.Role == "driver" ? "Your job" : "Shipment track")</span><h1>#@l.Id · @l.Origin → @l.Dest</h1></div>
+          <div class="row"><a class="btn o" href="/orders/@l.Id">Order details</a><a class="btn o" href="/agreement/@a.Id">Agreement</a></div></div>
+        <div class="g g3 mb"><div class="span2 card">
+            <div class="row"><h3>Shipment details</h3><span class="mut sm">@Ago(a.Created)</span></div>
+            <div class="contact" style="margin:8px 0 14px"><Avatar Name="@drv.FullName" /><div style="flex:1"><b>@drv.FullName</b><br><small class="mut">@veh?.Plate · @veh?.Model</small></div><span class="badge y">@drv.Rating.ToString("0.0") ★</span></div>
+            <div class="g g3"><div class="mini"><small class="mut">Cargo</small><div><b>@l.Cargo</b></div><div class="mut sm">@l.Pallets pallets · @Num(l.Kg) kg</div><div class="big2">@Eur(a.Price)</div><small class="mut">@(a.ReturnRate ? "Return rate, market " + Eur(mk) : "Market rate")</small></div>
+              <div class="mini"><small class="mut">Progress</small><div class="pbar2"><i style="width:@Math.Round(ov * 100)%"></i></div><div class="row"><small>@l.Origin</small><small>@l.Dest</small></div><small class="mut">Date of arrival</small><div><b>@D1(a.Eta)</b></div></div>
+              <div class="mini"><small class="mut">Status</small><div><span class="tag g1">@StepLabel(a.Step)</span></div><small class="mut">Distance to arrival</small><div><b>@Num(Math.Round(left)) mi · @eta</b></div></div></div>
+            <div class="stepper2">@foreach (var e in events) { <div class="step d"><u></u>@e.Title<span class="sm mut">@DT(e.Time)</span></div> }</div></div>
+          <TrackCard Ag="a" /></div>
+        <div class="g g2"><ChatBox AgreementId="a.Id" />
+          <div>
+            @if (a.Step == "Delivered" && Me.Role == "vendor" && myRev == null)
+            {
+                <div class="card"><b>Rate @drv.FirstName</b><div class="stars">@for (int n = 1; n <= 5; n++) { var k = n; <button class="@(stars >= k ? "on" : "")" aria-label="@k stars" @onclick="() => stars = k">★</button> }</div>
+                  <input class="in" @bind="comment" placeholder="Comment (optional)" /><button class="btn" disabled="@(stars == 0)" @onclick="() => { Svc.Rate(a.Id, Me.Id, stars, comment); stars = 0; comment = string.Empty; }">Send review</button></div>
+            }
+            @if (inv != null) { <div class="card" style="margin-top:14px"><div class="row"><b>@inv.Number</b><span class="st @(inv.Status == "Paid" ? "Delivered" : "Booked")">@inv.Status</span></div><p class="mut sm">Total @Eur(inv.Total) · due @D1(inv.Due)</p><a class="btn o" href="/invoices">Open invoices</a></div> }
+          </div></div>
+    }
+}
+@code { protected override string? Role => null; [Parameter] public Guid Id { get; set; } int stars; string comment = ""; }

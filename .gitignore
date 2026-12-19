@@ -1,0 +1,17 @@
+# .NET / Visual Studio
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.cache
+
+# Local secrets (never commit live passwords or OAuth secrets)
+appsettings.Development.json
+
+# User uploaded verification files
+wwwroot/uploads/
+
+# Generated demo media / local exports
+*.mp4
+*.pdf

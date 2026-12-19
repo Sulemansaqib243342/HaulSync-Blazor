@@ -1,0 +1,130 @@
+@page "/"
+@page "/login"
+@using System.Security.Claims
+@inject SessionState S
+@inject Store Db
+@inject AccountService Acc
+@inject OtpService Otp
+@inject NavigationManager Nav
+@inject IHttpContextAccessor Http
+
+<div class="auth2">
+  <div class="hl">
+    <div class="lb"><img src="logo.png" alt="HAULSYNC" /></div>
+    <h2>Move freight faster, within 150 miles.</h2>
+    <p>Drivers, shippers and dispatchers on one live network.</p>
+    <ul><li><Icon Name="check" /> Matching loads and trucks</li><li><Icon Name="check" /> Return trips at −20%</li><li><Icon Name="check" /> Live tracking and invoices</li></ul>
+  </div>
+  <div class="auth"><div class="card">
+    <img src="logo.png" class="logo" alt="HAULSYNC" />
+    <div class="tabs"><button class="@(tab == "login" ? "on" : "")" @onclick='() => Tab("login")'>Log in</button><button class="@(tab == "signup" ? "on" : "")" @onclick='() => Tab("signup")'>Sign up</button></div>
+
+    @if (tab == "login")
+    {
+        <label class="field"><span>Email or mobile number</span><input class="in" @bind="id" @bind:event="oninput" placeholder="driver@demo.haulsync.de" /></label>
+        <p class="mut sm">Demo profiles:
+          @foreach (var d in demos) { <button class="tag" style="border:0;cursor:pointer" @onclick="() => id = d.Email">@d.Label</button> }</p>
+        <div class="row" style="flex-wrap:nowrap"><input class="in" style="margin:0" @bind="code" @bind:event="oninput" placeholder="6-digit code" inputmode="numeric" />
+          <button class="btn o" disabled="@sending" @onclick="GetCode">@(sending ? "Sending…" : "Get Code")</button></div>
+        @if (sent) { <p class="mut sm">@(demoSent ? "Demo profile: use code 123456." : "Code sent to your email. Check your inbox.")</p> }
+        @if (err != null) { <p class="err">@err</p> }
+        <button class="btn block" @onclick="DoLogin">Log in</button>
+        <a class="btn o block" href="/auth/google" style="margin-top:8px">Continue with Google</a>
+    }
+    else
+    {
+        <div class="tabs"><button class="@(role == "driver" ? "on" : "")" @onclick='() => SetRole("driver")'>I am a driver</button><button class="@(role == "vendor" ? "on" : "")" @onclick='() => SetRole("vendor")'>I am a shipper</button></div>
+        <div class="g2f"><label class="field"><span>First name</span><input class="in" @bind="first" /></label><label class="field"><span>Last name</span><input class="in" @bind="last" /></label></div>
+        <label class="field"><span>Email</span><input class="in" type="email" @bind="email" /></label>
+        <label class="field"><span>German mobile number</span><input class="in" @bind="phone" placeholder="0151 23456789" inputmode="tel" /></label>
+        <div class="g2f"><label class="field"><span>@(role == "driver" ? "Truck type" : "Cargo type")</span>
+            <select class="in" @bind="kind">@foreach (var k in role == "driver" ? TruckKinds : ShipKinds) { <option>@k</option> }</select></label>
+          <label class="field"><span>State</span><select class="in" @bind="state">@foreach (var st in States) { <option>@st</option> }</select></label></div>
+        <div class="g2f"><label class="field"><span>Password</span><input class="in" type="password" @bind="pw" /></label><label class="field"><span>Repeat password</span><input class="in" type="password" @bind="pw2" /></label></div>
+        @if (!googleVerified)
+        {
+            <div class="row" style="flex-wrap:nowrap"><input class="in" style="margin:0" @bind="code" @bind:event="oninput" placeholder="6-digit code" inputmode="numeric" /><button class="btn o" disabled="@sending" @onclick="GetCode">@(sending ? "Sending…" : "Get Code")</button></div>
+            @if (sent) { <p class="mut sm">@(demoSent ? "Demo profile: use code 123456." : "Code sent to your email. Check your inbox.")</p> }
+        }
+        @if (err != null) { <p class="err">@err</p> }
+        <button class="btn block" @onclick="DoSignup">Create account</button>
+    }
+  </div></div>
+</div>
+
+@code {
+    string tab = "login", id = "", code = "", role = "driver", first = "", last = "", email = "", phone = "", kind = TruckKinds[0], state = "Berlin", pw = "", pw2 = "", target = "";
+    bool sent, sending, googleVerified, demoSent; string? err;
+    readonly (string Label, string Email)[] demos = [("Driver", "driver@demo.haulsync.de"), ("Shipper", "vendor@demo.haulsync.de"), ("Dispatcher", "dispatch@haulsync.de")];
+    protected override void OnInitialized()
+    {
+        if (S.Me != null) { Go(); return; }
+        var q = Nav.ToAbsoluteUri(Nav.Uri).Query;
+        if (q.Contains("err=google-not-configured")) err = "Google sign-in is not configured in appsettings.json (Authentication:Google:ClientId / ClientSecret).";
+        else if (q.Contains("err=google-no-email")) err = "Google did not return an email address for your account.";
+        else if (q.Contains("googleSignup=1"))
+        {
+            var user = Http.HttpContext?.User;
+            var gEmail = user?.FindFirstValue(ClaimTypes.Email);
+            if (!string.IsNullOrWhiteSpace(gEmail))
+            {
+                tab = "signup";
+                email = gEmail;
+                first = user?.FindFirstValue(ClaimTypes.GivenName) ?? user?.FindFirstValue(ClaimTypes.Name)?.Split(' ').FirstOrDefault() ?? "";
+                last = user?.FindFirstValue(ClaimTypes.Surname) ?? "";
+                googleVerified = true;
+            }
+        }
+    }
+    void Go() => Nav.NavigateTo(S.Home);
+    void Tab(string t) { tab = t; err = null; sent = false; code = ""; if (t == "login") googleVerified = false; }
+    void SetRole(string r) { role = r; kind = r == "driver" ? TruckKinds[0] : ShipKinds[0]; }
+    static bool MailOk(string e) => System.Text.RegularExpressions.Regex.IsMatch(e, @"^[^\s@]+@[^\s@]+\.[^\s@]+$");
+
+    async Task GetCode()
+    {
+        string toEmail;
+        if (tab == "login")
+        {
+            if (string.IsNullOrWhiteSpace(id)) { err = "Enter your email or mobile number first."; return; }
+            var u = Acc.Find(id);
+            if (u == null) { err = "No account found. Try a demo profile or sign up."; return; }
+            if (string.IsNullOrWhiteSpace(u.Email)) { err = "No email address on this account to send a code."; return; }
+            target = id.Trim();
+            toEmail = u.Email;
+        }
+        else
+        {
+            if (!MailOk(email.Trim())) { err = "Enter a valid email address first. We will send the code there."; return; }
+            target = email.Trim();
+            toEmail = target;
+        }
+        err = null; sent = false; demoSent = false; sending = true;
+        var (ok, otpErr) = await Otp.SendAsync(target, toEmail);
+        sending = false;
+        if (!ok) { err = otpErr; return; }
+        demoSent = OtpService.IsDemoEmail(toEmail);
+        sent = true;
+    }
+    async Task DoLogin()
+    {
+        var u = Acc.Find(id);
+        if (u == null) err = string.IsNullOrWhiteSpace(id) ? "Enter your email or mobile number." : "No account found. Try a demo profile or sign up.";
+        else if (!sent || target != id.Trim()) err = "Tap “Get Code” first. We will send you a 6-digit code.";
+        else if (!Otp.Check(id, code)) err = "Wrong or expired code.";
+        else { err = null; await S.LoginAsync(u); Go(); }
+    }
+    async Task DoSignup()
+    {
+        var p = Geo.PhoneNorm(phone);
+        if (string.IsNullOrWhiteSpace(first) || string.IsNullOrWhiteSpace(last)) err = "Enter your first and last name.";
+        else if (!MailOk(email.Trim())) err = "Enter a valid email address. We will send your code there.";
+        else if (p == null) err = "Enter a German mobile number (015x, 016x or 017x).";
+        else if (pw.Length < 8) err = "Use a password with at least 8 characters.";
+        else if (pw != pw2) err = "The two passwords do not match.";
+        else if (Db.UserByEmail(email) != null || Db.UserByPhone(p) != null) err = "An account with this email or mobile number already exists.";
+        else if (!googleVerified && (!sent || target != email.Trim())) err = "Tap “Get Code” first.";
+        else if (!googleVerified && !Otp.Check(email, code)) err = "Wrong or expired code.";
+        else { var u = Acc.Create(role, first.Trim(), last.Trim(), email.Trim(), p, kind, state); err = null; await S.LoginAsync(u); Go(); }
+    }
+}

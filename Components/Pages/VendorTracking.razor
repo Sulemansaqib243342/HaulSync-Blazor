@@ -1,0 +1,15 @@
+@page "/vendor/tracking"
+@inherits RolePage
+@inject Store Db
+@if (Allowed)
+{
+    var ags = Db.Agreements().Where(a => a.VendorId == Me.Id).OrderByDescending(a => a.Created).ToList();
+    <h1>Live tracking</h1>
+    @if (ags.Count == 0) { <div class="card">No bookings yet. Sign an agreement under Find trucks and it appears here.</div> }
+    else
+    {
+        <div class="g g3">@foreach (var a in ags) { var d = Db.UserById(a.DriverId)!;
+            <div><TrackCard Ag="a" /><p class="mut sm" style="margin:6px 8px">@d.FullName · @d.Kind · @Eur(a.Price) @(a.ReturnRate ? "· return rate" : "") · <a href="/shipment/@a.Id">details</a></p></div> }</div>
+    }
+}
+@code { protected override string? Role => "vendor"; }
