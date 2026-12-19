@@ -2,6 +2,7 @@
 @inherits RolePage
 @inject Store Db
 @inject AgreementService Svc
+@inject IWebHostEnvironment Env
 @implements IDisposable
 @if (Allowed)
 {
@@ -16,8 +17,16 @@
             <div class="row"><h3>@l.Origin → @l.Dest</h3><span class="tag g1">@Eur(a.Price)</span></div>
             <p class="mut sm" style="margin:4px 0 10px">Shipper: <b>@(vend?.Business ?? vend?.FullName ?? l.Vendor)</b>@(vend?.Phone != null ? " · " + vend.Phone : "")</p>
             @foreach (var s in Steps) { <div class="step @(StepIdx(s) <= StepIdx(a.Step) ? "d" : "")"><u></u>@(s == "Unloading" ? "Unloading at destination" : StepLabel(s))</div> }
+            @if (a.Step == "Unloading")
+            {
+                <div class="mini" style="margin-top:12px">
+                  <b>Proof of Delivery (optional before completing)</b>
+                  <label class="field" style="margin-top:6px"><span>Receiver signature / name</span><input class="in" @bind="podSignedBy" placeholder="Receiver full name" /></label>
+                  <div class="row"><label class="btn o sm" style="cursor:pointer">@(string.IsNullOrEmpty(podPhotoName) ? "Upload delivery photo" : "✅ " + podPhotoName)<InputFile hidden OnChange="UploadPod" accept="image/*" /></label></div>
+                </div>
+            }
             <div class="row" style="margin-top:12px">
-              <button class="btn b" disabled="@(a.Step == "Delivered" || (transit && a.Progress < 1))" @onclick="() => Svc.Advance(a.Id)">
+              <button class="btn b" disabled="@(a.Step == "Delivered" || (transit && a.Progress < 1))" @onclick="() => AdvanceStep(a)">
                 @(a.Step == "Delivered" ? "Delivered ✓" : transit && a.Progress < 1 ? "Driving…" : "Mark: " + StepLabel(Steps[StepIdx(a.Step) + 1]))</button>
               @if (a.Step != "Delivered")
               { <a class="btn o" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=@Uri.EscapeDataString(StepIdx(a.Step) < 2 ? l.PickupAddress : l.DeliveryAddress)"><Icon Name="nav" Size="16" /> Navigate</a> }
@@ -33,6 +42,27 @@
 @code {
     protected override string? Role => "driver";
     static readonly string[] Steps = Geo.Steps; System.Threading.Timer? sim;
+    string? podSignedBy, podPhotoName, podSavedPath;
+
+    async Task UploadPod(InputFileChangeEventArgs e)
+    {
+        var a = Db.Agreements().LastOrDefault(x => x.DriverId == Me.Id);
+        if (a == null) return;
+        var dir = Path.Combine(Env.WebRootPath, "uploads", "pod");
+        Directory.CreateDirectory(dir);
+        var safe = $"{a.Id}_{Path.GetFileName(e.File.Name)}";
+        await using var fs = File.Create(Path.Combine(dir, safe));
+        await e.File.OpenReadStream(5 * 1024 * 1024).CopyToAsync(fs);
+        podPhotoName = e.File.Name;
+        podSavedPath = "/uploads/pod/" + Uri.EscapeDataString(safe);
+    }
+
+    void AdvanceStep(Agreement a)
+    {
+        if (a.Step == "Unloading" && (!string.IsNullOrWhiteSpace(podSignedBy) || !string.IsNullOrWhiteSpace(podSavedPath)))
+            Svc.SavePod(a.Id, podSavedPath, podSignedBy?.Trim());
+        Svc.Advance(a.Id);
+    }
     void ToggleSim()
     {
         if (sim != null) { sim.Dispose(); sim = null; return; }

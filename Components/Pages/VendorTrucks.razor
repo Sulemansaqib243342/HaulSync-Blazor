@@ -20,8 +20,10 @@
         {
             <div class="g g3">@foreach (var t in trucks)
             {
-                <div class="card"><div class="row"><h3><Avatar Name="@t.Driver.FullName" />@t.Driver.FullName</h3><span class="tag @(t.Returning ? "o1" : "g1")">@(t.Returning ? "Returning → " + t.Driver.ReturnCity : "Starting fresh")</span></div>
+                var latestRev = Db.Reviews().FirstOrDefault(r => r.ToUserId == t.Driver.Id);
+                <div class="card"><div class="row"><h3><Avatar Name="@t.Driver.FullName" UserId="t.Driver.Id" />@t.Driver.FullName</h3><span class="tag @(t.Returning ? "o1" : "g1")">@(t.Returning ? "Returning → " + t.Driver.ReturnCity : "Starting fresh")</span></div>
                   <p class="mut">@t.Driver.Kind · now in @t.Driver.City (@Math.Round(t.Miles) mi from pickup) · @t.Driver.Rating.ToString("0.0") ★</p>
+                  @if (latestRev != null && !string.IsNullOrWhiteSpace(latestRev.Comment)) { <p class="mut sm" style="margin-top:-6px">“@latestRev.Comment”</p> }
                   <div class="row"><span><b>@Eur(t.Offer)</b> @if (t.Returning) { <s class="mut">@Eur(t.Market)</s> }</span><button class="btn" @onclick="() => Offer(load, t)">Make offer</button></div></div>
             }</div>
         }

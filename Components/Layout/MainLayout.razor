@@ -30,7 +30,7 @@ else
           <div class="live"><i></i><span>Live<span class="hide-s"> · Germany network</span></span></div>
           <div class="row" style="position:relative;flex-wrap:nowrap">
             <button class="ib" aria-label="Notifications" @onclick="() => bell = !bell"><Icon Name="bell" />@if (unread > 0) { <span class="bcount">@unread</span> }</button>
-            <a class="pillu" href="/profile" aria-label="Profile"><span class="av">@u.FirstName[0]</span><div><b>@u.FullName</b><small>@u.Role</small></div></a>
+            <a class="pillu" href="/profile" aria-label="Profile"><Avatar Name="@u.FullName" UserId="u.Id" /><div><b>@u.FullName</b><small>@u.Role</small></div></a>
             @if (bell)
             {
                 <div class="pop"><div class="row"><b>Notifications</b><button class="btn o" style="padding:6px 12px" @onclick="MarkRead">Mark all read</button></div>

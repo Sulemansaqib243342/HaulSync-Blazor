@@ -29,6 +29,13 @@
           <div class="g g2"><div class="mini"><b>Tracking metrics</b> <small class="mut">@Math.Round(ov * 100)%</small><br><small class="mut">Distance traveled</small><div class="big2">@Num(Math.Round(mi * ov)) mi</div><small class="mut">Route length</small><div>@Num(Math.Round(mi)) mi · @l.Pallets pallets</div></div>
             <div class="mini"><b>Package details</b><div class="pbar2"><i style="width:@load%"></i></div><small class="mut">@load% of truck capacity</small><br><small class="mut">Weight</small> <b>@Num(l.Kg) kg</b> · <small class="mut">Volume</small> <b>@l.VolumeM3 m³</b><br><small class="mut">Cargo type</small> <b>@l.Cargo</b> @if (l.Fragile) { <span class="tag o1">Fragile</span> } @if (l.Urgent) { <span class="tag">Urgent</span> }</div></div>
           @if (drv != null && veh != null) { <div class="mini" style="margin-top:12px"><div class="row"><b>Truck @veh.Plate</b><span class="mut sm">@veh.Model</span></div><p>@drv.FullName · @drv.Rating.ToString("0.0") ★ · @drv.Phone</p></div> }
+          @if (a != null && a.Step == "Delivered" && (!string.IsNullOrWhiteSpace(a.PodPhoto) || !string.IsNullOrWhiteSpace(a.PodSignedBy)))
+          {
+              <div class="mini" style="margin-top:12px">
+                <div class="row"><b>Proof of Delivery</b>@if (!string.IsNullOrWhiteSpace(a.PodSignedBy)) { <span class="tag g1">Signed: @a.PodSignedBy</span> }</div>
+                @if (!string.IsNullOrWhiteSpace(a.PodPhoto)) { <a href="@a.PodPhoto" target="_blank" rel="noopener"><img src="@a.PodPhoto" alt="POD" style="max-width:100%;max-height:150px;border-radius:10px;margin-top:8px" /></a> }
+              </div>
+          }
           @if (a == null && Me.Role == "vendor")
           {
               var bids = Db.BidsOfLoad(l.Id).Where(b => b.Status == "Pending").ToList();

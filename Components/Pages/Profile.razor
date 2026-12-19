@@ -1,11 +1,13 @@
 @page "/profile"
 @inherits RolePage
 @inject Store Db
+@inject IWebHostEnvironment Env
 @if (Allowed)
 {
     <div class="hd"><div><span class="mut">Account</span><h1>Profile</h1></div></div>
     <div class="card">
-      <div class="contact"><Avatar Name="@Me.FullName" /><div style="flex:1"><b>@Me.FullName</b><br><small class="mut">@Me.Role · @Me.City</small></div></div>
+      <div class="contact"><Avatar Name="@Me.FullName" UserId="Me.Id" /><div style="flex:1"><b>@Me.FullName</b><br><small class="mut">@Me.Role · @Me.City · @Me.Rating.ToString("0.0") ★</small></div>
+        <label class="btn o sm" style="cursor:pointer">Change photo<InputFile hidden OnChange="UploadPhoto" accept="image/*" /></label></div>
       <div class="psec"><div class="pl"><b>First name</b></div><div class="pr"><input class="in" @bind="Me.FirstName" /></div></div>
       <div class="psec"><div class="pl"><b>Last name</b></div><div class="pr"><input class="in" @bind="Me.LastName" /></div></div>
       <div class="psec"><div class="pl"><b>Email</b></div><div class="pr"><input class="in" @bind="Me.Email" /></div></div>
@@ -51,5 +53,21 @@
         Db.UpdateUser(Me);
         S.Refresh();
         saved = true;
+    }
+
+    async Task UploadPhoto(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            var dir = Path.Combine(Env.WebRootPath, "uploads", Me.Id.ToString());
+            Directory.CreateDirectory(dir);
+            var safe = "avatar_" + Path.GetFileName(e.File.Name);
+            await using var fs = File.Create(Path.Combine(dir, safe));
+            await e.File.OpenReadStream(5 * 1024 * 1024).CopyToAsync(fs);
+            Db.InsertDoc(new UserDoc { Id = Guid.NewGuid(), UserId = Me.Id, Type = "Profile picture", FileName = safe, Status = "Approved", Uploaded = DateTime.UtcNow });
+            saved = true;
+            err = null;
+        }
+        catch (Exception ex) { err = "Photo upload failed: " + ex.Message; }
     }
 }

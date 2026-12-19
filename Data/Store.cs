@@ -87,7 +87,9 @@ public class Store(Db db)
         Slot = r.TN("Slot"),
         SlotConfirmed = r.B("SlotConfirmed"),
         Eta = r.T("Eta"),
-        DelayMinutes = r.I("DelayMinutes")
+        DelayMinutes = r.I("DelayMinutes"),
+        PodPhoto = r.SN("PodPhoto"),
+        PodSignedBy = r.SN("PodSignedBy")
     };
     static TrackEvent MapEv(SqlDataReader r) => new() { Id = r.G("Id"), AgreementId = r.G("AgreementId"), Title = r.S("Title"), City = r.S("City"), Lat = r.D("Lat"), Lon = r.D("Lon"), Time = r.T("Time") };
     static Message MapMsg(SqlDataReader r) => new() { Id = r.G("Id"), AgreementId = r.G("AgreementId"), SenderId = r.G("SenderId"), Text = r.S("Text"), Sent = r.T("Sent") };
@@ -146,6 +148,7 @@ public class Store(Db db)
     public void InsertAgreement(Agreement a) => db.Exec(@"INSERT INTO dbo.Agreements(Id,LoadId,DriverId,VendorId,Price,ReturnRate,SignedBy,Step,Progress,Created,Slot,SlotConfirmed,Eta,DelayMinutes)
         VALUES(@Id,@L,@D,@V,@P,@R,@Sb,@St,@Pr,@C,@Sl,@Sc,@E,@Dm)", AgParams(a));
     public void UpdateAgreement(Agreement a) => db.Exec("UPDATE dbo.Agreements SET Price=@P,ReturnRate=@R,Step=@St,Progress=@Pr,Slot=@Sl,SlotConfirmed=@Sc,Eta=@E,DelayMinutes=@Dm WHERE Id=@Id", AgParams(a));
+    public void SetPod(Guid agId, string? photo, string? signedBy) => db.Exec("UPDATE dbo.Agreements SET PodPhoto=@p, PodSignedBy=@s WHERE Id=@i", P("@p", photo), P("@s", signedBy), P("@i", agId));
     static SqlParameter[] AgParams(Agreement a) => [P("@Id", a.Id), P("@L", a.LoadId), P("@D", a.DriverId), P("@V", a.VendorId), P("@P", a.Price), P("@R", a.ReturnRate), P("@Sb", a.SignedBy),
         P("@St", a.Step), P("@Pr", a.Progress), P("@C", a.Created), P("@Sl", a.Slot), P("@Sc", a.SlotConfirmed), P("@E", a.Eta), P("@Dm", a.DelayMinutes)];
 

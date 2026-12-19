@@ -36,6 +36,7 @@ public class Agreement
     public decimal Price { get; set; } public bool ReturnRate { get; set; } public string SignedBy { get; set; } = "";
     public string Step { get; set; } = "Accepted"; public double Progress { get; set; } public DateTime Created { get; set; }
     public DateTime? Slot { get; set; } public bool SlotConfirmed { get; set; } public DateTime Eta { get; set; } public int DelayMinutes { get; set; }
+    public string? PodPhoto { get; set; } public string? PodSignedBy { get; set; }
 }
 public class TrackEvent { public Guid Id { get; set; } public Guid AgreementId { get; set; } public string Title { get; set; } = ""; public string City { get; set; } = ""; public double Lat { get; set; } public double Lon { get; set; } public DateTime Time { get; set; } }
 public class Message { public Guid Id { get; set; } public Guid AgreementId { get; set; } public Guid SenderId { get; set; } public string Text { get; set; } = ""; public DateTime Sent { get; set; } }

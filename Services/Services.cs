@@ -7,6 +7,7 @@ using HaulSync.Data;
 using HaulSync.Models;
 using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 
 namespace HaulSync.Services;
 
@@ -82,7 +83,7 @@ public class MatchingService(Store s)
 }
 
 /// <summary>Signing, progressing, chatting, rating and paying (AgreementService).</summary>
-public class AgreementService(Store s, MatchingService m, LiveBus bus)
+public class AgreementService(Store s, MatchingService m, LiveBus bus, IConfiguration cfg)
 {
     public void Notify(Guid userId, string text, string kind = "info", string? link = null)
         => s.InsertNotification(new Notification { Id = Guid.NewGuid(), UserId = userId, Text = text, Kind = kind, Link = link, Created = DateTime.UtcNow });
@@ -104,7 +105,9 @@ public class AgreementService(Store s, MatchingService m, LiveBus bus)
         Notify(l.VendorId, $"{d.FullName} accepted {l.Id} ({l.Origin} → {l.Dest})", "booking", "/orders/" + l.Id);
         Notify(d.Id, $"New job {l.Id}: {l.Origin} → {l.Dest}", "load", "/driver/job");
         NotifyRole("dispatcher", $"Booking {l.Id} needs a pickup slot", "alert", "/dispatch/bookings");
-        s.InsertMail(EmailService.Build(a, l, d, vendor));
+        var mail = EmailService.Build(a, l, d, vendor);
+        s.InsertMail(mail);
+        _ = EmailService.SendRealEmailAsync(cfg, mail, vendor.Email, d.Email);
         bus.Publish();
         return a;
     }
@@ -205,7 +208,9 @@ public class AgreementService(Store s, MatchingService m, LiveBus bus)
         s.RejectOtherBids(l.Id, b.Id);
         Notify(d.Id, $"Your bid of {Geo.Eur(b.Amount)} on {l.Id} was accepted!", "booking", "/driver/job");
         NotifyRole("dispatcher", $"Booking {l.Id} needs a pickup slot", "alert", "/dispatch/bookings");
-        s.InsertMail(EmailService.Build(a, l, d, vendor));
+        var mail = EmailService.Build(a, l, d, vendor);
+        s.InsertMail(mail);
+        _ = EmailService.SendRealEmailAsync(cfg, mail, vendor.Email, d.Email);
         bus.Publish();
         return a;
     }
@@ -215,6 +220,12 @@ public class AgreementService(Store s, MatchingService m, LiveBus bus)
         var b = s.BidById(bidId); if (b == null || b.Status != "Pending") return;
         s.SetBidStatus(b.Id, "Rejected");
         Notify(b.DriverId, $"Your bid on {b.LoadId} was declined.", "info", "/driver/loads");
+        bus.Publish();
+    }
+
+    public void SavePod(Guid agId, string? photo, string? signedBy)
+    {
+        s.SetPod(agId, photo, signedBy);
         bus.Publish();
     }
 }
@@ -293,19 +304,27 @@ public class OtpService(IConfiguration cfg, ILogger<OtpService> log)
 /// <summary>Accounts: find, register, upload documents, approve (AccountService).</summary>
 public class AccountService(Store s, AgreementService ag, LiveBus bus)
 {
+    private static readonly PasswordHasher<User> Hasher = new();
+
     public User? Find(string id)
     {
         id = id.Trim(); if (id.Contains('@')) return s.UserByEmail(id);
         var p = Geo.PhoneNorm(id); return p == null ? null : s.UserByPhone(p);
     }
-    public User Create(string role, string first, string last, string? email, string phone, string kind, string state)
+    public User Create(string role, string first, string last, string? email, string phone, string kind, string state, string? password = null)
     {
-        var u = new User { Id = Guid.NewGuid(), Role = role, FirstName = first, LastName = last, Email = string.IsNullOrWhiteSpace(email) ? null : email, Phone = phone, PasswordHash = "pbkdf2-demo",
+        var u = new User { Id = Guid.NewGuid(), Role = role, FirstName = first, LastName = last, Email = string.IsNullOrWhiteSpace(email) ? null : email, Phone = phone, PasswordHash = "",
             Kind = kind, Business = role == "vendor" ? first + " " + last : null, State = state, City = "Berlin", Verify = "Unverified", Address = state, Joined = DateTime.UtcNow };
+        u.PasswordHash = string.IsNullOrWhiteSpace(password) ? "oauth-or-otp" : Hasher.HashPassword(u, password);
         s.InsertUser(u);
         if (role == "driver") s.InsertVehicle(new Vehicle { Id = Guid.NewGuid(), DriverId = u.Id, Plate = "NEU-" + Random.Shared.Next(1000, 9999), Model = kind, Kind = kind, CapacityKg = 24000, CapacityPallets = 33, VolumeM3 = 82, OilDueKm = 15000, TiresDueKm = 40000, FuelPercent = 100, Updated = DateTime.UtcNow });
         ag.NotifyRole("dispatcher", $"New {role} registered: {first} {last}", "info", "/dispatch");
         return u;
+    }
+    public bool VerifyPassword(User u, string password)
+    {
+        if (string.IsNullOrWhiteSpace(u.PasswordHash) || u.PasswordHash is "pbkdf2-demo" or "oauth-or-otp" || string.IsNullOrEmpty(password)) return false;
+        return Hasher.VerifyHashedPassword(u, u.PasswordHash, password) != PasswordVerificationResult.Failed;
     }
     public void SubmitDocuments(User u, IEnumerable<(string Type, string File)> docs)
     {
@@ -334,5 +353,26 @@ public static class EmailService
             Row("Agreed price", $"<b>{Geo.Eur(a.Price)}</b>{(a.ReturnRate ? " (return rate)" : "")} <span style='color:#6b7280'>standard {Geo.Eur(mk)}{(saving > 0 ? " · saves " + Geo.Eur(saving) : "")}</span>") +
             "</table></div>";
         return new Mail { Id = Guid.NewGuid(), AgreementId = a.Id, ToAddress = "dispatch@haulsync.de", Subject = "Booking confirmed — " + l.Id, Html = html, Sent = DateTime.UtcNow };
+    }
+
+    public static async Task SendRealEmailAsync(IConfiguration cfg, Mail mail, params string?[] recipients)
+    {
+        var host = cfg["Smtp:Host"]; var user = cfg["Smtp:User"]; var pass = cfg["Smtp:Password"];
+        var fromEmail = string.IsNullOrWhiteSpace(cfg["Smtp:FromEmail"]) ? user : cfg["Smtp:FromEmail"];
+        if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(user) || string.IsNullOrWhiteSpace(pass) || string.IsNullOrWhiteSpace(fromEmail)) return;
+        var port = int.TryParse(cfg["Smtp:Port"], out var p) ? p : 587;
+        var enableSsl = !bool.TryParse(cfg["Smtp:EnableSsl"], out var ssl) || ssl;
+
+        foreach (var to in recipients.Where(r => !string.IsNullOrWhiteSpace(r) && !OtpService.IsDemoEmail(r)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                using var msg = new MailMessage { From = new MailAddress(fromEmail, "HAULSYNC"), Subject = mail.Subject, Body = mail.Html, IsBodyHtml = true };
+                msg.To.Add(to!);
+                using var client = new SmtpClient(host, port) { Credentials = new NetworkCredential(user, pass), EnableSsl = enableSsl };
+                await client.SendMailAsync(msg);
+            }
+            catch { /* keep booking resilient even if SMTP fails */ }
+        }
     }
 }

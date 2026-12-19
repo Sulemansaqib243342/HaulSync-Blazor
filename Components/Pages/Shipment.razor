@@ -16,7 +16,7 @@
           <div class="row"><a class="btn o" href="/orders/@l.Id">Order details</a><a class="btn o" href="/agreement/@a.Id">Agreement</a></div></div>
         <div class="g g3 mb"><div class="span2 card">
             <div class="row"><h3>Shipment details</h3><span class="mut sm">@Ago(a.Created)</span></div>
-            <div class="contact" style="margin:8px 0 14px"><Avatar Name="@drv.FullName" /><div style="flex:1"><b>@drv.FullName</b><br><small class="mut">@veh?.Plate · @veh?.Model</small></div><span class="badge y">@drv.Rating.ToString("0.0") ★</span></div>
+            <div class="contact" style="margin:8px 0 14px"><Avatar Name="@drv.FullName" UserId="drv.Id" /><div style="flex:1"><b>@drv.FullName</b><br><small class="mut">@veh?.Plate · @veh?.Model</small></div><span class="badge y">@drv.Rating.ToString("0.0") ★</span></div>
             <div class="g g3"><div class="mini"><small class="mut">Cargo</small><div><b>@l.Cargo</b></div><div class="mut sm">@l.Pallets pallets · @Num(l.Kg) kg</div><div class="big2">@Eur(a.Price)</div><small class="mut">@(a.ReturnRate ? "Return rate, market " + Eur(mk) : "Market rate")</small></div>
               <div class="mini"><small class="mut">Progress</small><div class="pbar2"><i style="width:@Math.Round(ov * 100)%"></i></div><div class="row"><small>@l.Origin</small><small>@l.Dest</small></div><small class="mut">Date of arrival</small><div><b>@D1(a.Eta)</b></div></div>
               <div class="mini"><small class="mut">Status</small><div><span class="tag g1">@StepLabel(a.Step)</span></div><small class="mut">Distance to arrival</small><div><b>@Num(Math.Round(left)) mi · @eta</b></div></div></div>
@@ -24,6 +24,14 @@
           <TrackCard Ag="a" /></div>
         <div class="g g2"><ChatBox AgreementId="a.Id" />
           <div>
+            @if (a.Step == "Delivered" && (!string.IsNullOrWhiteSpace(a.PodPhoto) || !string.IsNullOrWhiteSpace(a.PodSignedBy)))
+            {
+                <div class="card" style="margin-bottom:14px">
+                  <b>Proof of Delivery</b>
+                  @if (!string.IsNullOrWhiteSpace(a.PodSignedBy)) { <p class="mut sm" style="margin:4px 0">Signed by: <b>@a.PodSignedBy</b></p> }
+                  @if (!string.IsNullOrWhiteSpace(a.PodPhoto)) { <a href="@a.PodPhoto" target="_blank" rel="noopener"><img src="@a.PodPhoto" alt="Proof of delivery" style="max-width:100%;max-height:180px;border-radius:10px;margin-top:6px" /></a> }
+                </div>
+            }
             @if (a.Step == "Delivered" && Me.Role == "vendor" && myRev == null)
             {
                 <div class="card"><b>Rate @drv.FirstName</b><div class="stars">@for (int n = 1; n <= 5; n++) { var k = n; <button class="@(stars >= k ? "on" : "")" aria-label="@k stars" @onclick="() => stars = k">★</button> }</div>

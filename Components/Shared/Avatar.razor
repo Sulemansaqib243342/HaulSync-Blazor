@@ -1,2 +1,23 @@
-<span class="av">@Initials(Name)</span>
-@code { [Parameter] public string Name { get; set; } = ""; }
+@inject Store Db
+@inject IWebHostEnvironment Env
+@{
+    string? imgUrl = null;
+    if (UserId != null)
+    {
+        var pic = Db.DocsOf(UserId.Value).FirstOrDefault(d => d.Type == "Profile picture");
+        if (pic != null && File.Exists(Path.Combine(Env.WebRootPath, "uploads", UserId.Value.ToString(), pic.FileName)))
+            imgUrl = $"/uploads/{UserId.Value}/{Uri.EscapeDataString(pic.FileName)}";
+    }
+}
+@if (imgUrl != null)
+{
+    <img class="av" src="@imgUrl" alt="@Name" style="object-fit:cover" />
+}
+else
+{
+    <span class="av">@Initials(Name)</span>
+}
+@code {
+    [Parameter] public string Name { get; set; } = "";
+    [Parameter] public Guid? UserId { get; set; }
+}

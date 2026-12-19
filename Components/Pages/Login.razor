@@ -24,9 +24,17 @@
         <label class="field"><span>Email or mobile number</span><input class="in" @bind="id" @bind:event="oninput" placeholder="driver@demo.haulsync.de" /></label>
         <p class="mut sm">Demo profiles:
           @foreach (var d in demos) { <button class="tag" style="border:0;cursor:pointer" @onclick="() => id = d.Email">@d.Label</button> }</p>
-        <div class="row" style="flex-wrap:nowrap"><input class="in" style="margin:0" @bind="code" @bind:event="oninput" placeholder="6-digit code" inputmode="numeric" />
-          <button class="btn o" disabled="@sending" @onclick="GetCode">@(sending ? "Sending…" : "Get Code")</button></div>
-        @if (sent) { <p class="mut sm">@(demoSent ? "Demo profile: use code 123456." : "Code sent to your email. Check your inbox.")</p> }
+        @if (usePw)
+        {
+            <label class="field"><span>Password</span><input class="in" type="password" @bind="loginPw" placeholder="Enter your password" /></label>
+        }
+        else
+        {
+            <div class="row" style="flex-wrap:nowrap"><input class="in" style="margin:0" @bind="code" @bind:event="oninput" placeholder="6-digit code" inputmode="numeric" />
+              <button class="btn o" disabled="@sending" @onclick="GetCode">@(sending ? "Sending…" : "Get Code")</button></div>
+            @if (sent) { <p class="mut sm">@(demoSent ? "Demo profile: use code 123456." : "Code sent to your email. Check your inbox.")</p> }
+        }
+        <p class="mut sm" style="margin-top:4px"><button type="button" class="tag" style="border:0;cursor:pointer" @onclick="() => { usePw = !usePw; err = null; }">@(usePw ? "Use 6-digit OTP code instead" : "Use password instead")</button></p>
         @if (err != null) { <p class="err">@err</p> }
         <button class="btn block" @onclick="DoLogin">Log in</button>
         <a class="btn o block" href="/auth/google" style="margin-top:8px">Continue with Google</a>
@@ -53,8 +61,8 @@
 </div>
 
 @code {
-    string tab = "login", id = "", code = "", role = "driver", first = "", last = "", email = "", phone = "", kind = TruckKinds[0], state = "Berlin", pw = "", pw2 = "", target = "";
-    bool sent, sending, googleVerified, demoSent; string? err;
+    string tab = "login", id = "", code = "", loginPw = "", role = "driver", first = "", last = "", email = "", phone = "", kind = TruckKinds[0], state = "Berlin", pw = "", pw2 = "", target = "";
+    bool sent, sending, googleVerified, demoSent, usePw; string? err;
     readonly (string Label, string Email)[] demos = [("Driver", "driver@demo.haulsync.de"), ("Shipper", "vendor@demo.haulsync.de"), ("Dispatcher", "dispatch@haulsync.de")];
     protected override void OnInitialized()
     {
@@ -110,6 +118,11 @@
     {
         var u = Acc.Find(id);
         if (u == null) err = string.IsNullOrWhiteSpace(id) ? "Enter your email or mobile number." : "No account found. Try a demo profile or sign up.";
+        else if (usePw)
+        {
+            if (!Acc.VerifyPassword(u, loginPw)) err = "Wrong password (demo accounts use OTP code 123456).";
+            else { err = null; await S.LoginAsync(u); Go(); }
+        }
         else if (!sent || target != id.Trim()) err = "Tap “Get Code” first. We will send you a 6-digit code.";
         else if (!Otp.Check(id, code)) err = "Wrong or expired code.";
         else { err = null; await S.LoginAsync(u); Go(); }
@@ -125,6 +138,6 @@
         else if (Db.UserByEmail(email) != null || Db.UserByPhone(p) != null) err = "An account with this email or mobile number already exists.";
         else if (!googleVerified && (!sent || target != email.Trim())) err = "Tap “Get Code” first.";
         else if (!googleVerified && !Otp.Check(email, code)) err = "Wrong or expired code.";
-        else { var u = Acc.Create(role, first.Trim(), last.Trim(), email.Trim(), p, kind, state); err = null; await S.LoginAsync(u); Go(); }
+        else { var u = Acc.Create(role, first.Trim(), last.Trim(), email.Trim(), p, kind, state, pw); err = null; await S.LoginAsync(u); Go(); }
     }
 }
