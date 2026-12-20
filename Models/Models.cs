@@ -47,4 +47,4 @@ public class UserDoc { public Guid Id { get; set; } public Guid UserId { get; se
 public class Mail { public Guid Id { get; set; } public Guid AgreementId { get; set; } public string ToAddress { get; set; } = ""; public string Subject { get; set; } = ""; public string Html { get; set; } = ""; public DateTime Sent { get; set; } }
 public class Bid { public Guid Id { get; set; } public string LoadId { get; set; } = ""; public Guid DriverId { get; set; } public decimal Amount { get; set; } public string Note { get; set; } = ""; public string Status { get; set; } = "Pending"; public DateTime Created { get; set; } }
 public record City(string Name, string State, double Lat, double Lon, string Zip);
-public record TruckMatch(User Driver, double Miles, bool Returning, int Market, int Offer);
+public record TruckMatch(User Driver, double Miles, bool Returning, int Market, int Offer, int Score = 0, string Reason = "");

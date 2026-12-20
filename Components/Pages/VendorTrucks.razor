@@ -18,11 +18,14 @@
         else if (trucks.Count == 0) { <div class="card">No available truck within 150 miles of @load.Origin yet.</div> }
         else
         {
-            <div class="g g3">@foreach (var t in trucks)
+            <p class="mut sm" style="margin:-6px 0 12px">Ranked by Smart Match Score: <b>40% distance</b> · <b>35% rating</b> · <b>15% return route</b> · <b>10% experience</b>.</p>
+            <div class="g g3">@for (int idx = 0; idx < trucks.Count; idx++)
             {
+                var t = trucks[idx];
                 var latestRev = Db.Reviews().FirstOrDefault(r => r.ToUserId == t.Driver.Id);
                 <div class="card"><div class="row"><h3><Avatar Name="@t.Driver.FullName" UserId="t.Driver.Id" />@t.Driver.FullName</h3><span class="tag @(t.Returning ? "o1" : "g1")">@(t.Returning ? "Returning → " + t.Driver.ReturnCity : "Starting fresh")</span></div>
-                  <p class="mut">@t.Driver.Kind · now in @t.Driver.City (@Math.Round(t.Miles) mi from pickup) · @t.Driver.Rating.ToString("0.0") ★</p>
+                  <div class="row" style="gap:6px;margin-top:4px;justify-content:flex-start"><span class="badge @(idx == 0 ? "g" : "p")">@(idx == 0 ? "★ Best match · " : "")@t.Score%</span><span class="mut sm">@t.Reason</span></div>
+                  <p class="mut">@t.Driver.Kind · now in @t.Driver.City (@Math.Round(t.Miles) mi from pickup) · @t.Driver.Rating.ToString("0.0") ★ · @t.Driver.TotalTrips trips</p>
                   @if (latestRev != null && !string.IsNullOrWhiteSpace(latestRev.Comment)) { <p class="mut sm" style="margin-top:-6px">“@latestRev.Comment”</p> }
                   <div class="row"><span><b>@Eur(t.Offer)</b> @if (t.Returning) { <s class="mut">@Eur(t.Market)</s> }</span><button class="btn" @onclick="() => Offer(load, t)">Make offer</button></div></div>
             }</div>

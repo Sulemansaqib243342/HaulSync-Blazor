@@ -62,6 +62,38 @@ public class MatchingService(Store s)
     public double MilesToPickup(User d, Load l) { var p = Position(d); var o = Geo.C(l.Origin); return p == null ? 0 : Geo.MilesLL(p.Value.Lat, p.Value.Lon, o.Lat, o.Lon); }
     public bool HasActive(Guid driverId) => s.HasActiveAgreement(driverId);
 
+    /// <summary>
+    /// Weighted Smart Matching Score (0–100) for ranking drivers on a load:
+    /// Proximity 40% + Driver Rating 35% + Return-Route Bonus 15% + Experience (Trips) 10%.
+    /// </summary>
+    public (int Score, string Reason) DriverScore(User d, double miles, bool returning)
+    {
+        var distScore = (1.0 - Math.Clamp(miles / Geo.Radius, 0, 1)) * 40.0;
+        var ratingScore = Math.Clamp(d.Rating / 5.0, 0, 1) * 35.0;
+        var returnScore = returning ? 15.0 : 0.0;
+        var expScore = Math.Min(d.TotalTrips / 200.0, 1.0) * 10.0;
+        var total = (int)Math.Round(distScore + ratingScore + returnScore + expScore);
+
+        var reason = returning ? "Return route + discount"
+            : miles <= 25 ? "Closest pickup"
+            : d.Rating >= 4.7 ? "Top-rated driver"
+            : "Balanced match";
+        return (total, reason);
+    }
+
+    /// <summary>
+    /// Priority score (0–100) for sorting open loads shown to a driver:
+    /// Proximity 50% + Return-Route Bonus 30% + Urgent Load Bonus 20%.
+    /// </summary>
+    public int LoadScore(User d, Load l)
+    {
+        var miles = MilesToPickup(d, l);
+        var distScore = (1.0 - Math.Clamp(miles / Geo.Radius, 0, 1)) * 50.0;
+        var returnScore = IsReturning(d, l) ? 30.0 : 0.0;
+        var urgentScore = l.Urgent ? 20.0 : 0.0;
+        return (int)Math.Round(distScore + returnScore + urgentScore);
+    }
+
     public List<TruckMatch> TrucksFor(Load l)
     {
         var o = Geo.C(l.Origin);
@@ -70,15 +102,20 @@ public class MatchingService(Store s)
         {
             var p = Position(u); if (p == null) continue;
             var m = Geo.MilesLL(p.Value.Lat, p.Value.Lon, o.Lat, o.Lon); if (m > Geo.Radius) continue;
-            res.Add(new TruckMatch(u, m, IsReturning(u, l), Geo.MarketPrice(l.Origin, l.Dest), OfferFor(u, l)));
+            var ret = IsReturning(u, l);
+            var (score, reason) = DriverScore(u, m, ret);
+            res.Add(new TruckMatch(u, m, ret, Geo.MarketPrice(l.Origin, l.Dest), OfferFor(u, l), score, reason));
         }
-        return res.OrderBy(x => x.Miles).ToList();
+        return res.OrderByDescending(x => x.Score).ThenBy(x => x.Miles).ToList();
     }
     public List<Load> LoadsFor(User d, bool returnOnly = false)
     {
         var p = Position(d); if (p == null) return [];
         return s.OpenLoads().Where(l => { var o = Geo.C(l.Origin); return Geo.MilesLL(p.Value.Lat, p.Value.Lon, o.Lat, o.Lon) <= Geo.Radius; })
-                .Where(l => !returnOnly || IsReturning(d, l)).ToList();
+                .Where(l => !returnOnly || IsReturning(d, l))
+                .OrderByDescending(l => LoadScore(d, l))
+                .ThenBy(l => MilesToPickup(d, l))
+                .ToList();
     }
 }
 
