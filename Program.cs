@@ -5,7 +5,6 @@ using HaulSync.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.Google;
-using Microsoft.AspNetCore.HttpOverrides;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -56,10 +55,6 @@ using (var scope = app.Services.CreateScope())
     DbSeeder.EnsureSeeded(scope.ServiceProvider.GetRequiredService<Db>());
 
 if (!app.Environment.IsDevelopment()) app.UseExceptionHandler("/Error");
-var fwdOpts = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto };
-fwdOpts.KnownIPNetworks.Clear();
-fwdOpts.KnownProxies.Clear();
-app.UseForwardedHeaders(fwdOpts);
 app.UseStaticFiles();
 app.UseAuthentication();
 app.UseAuthorization();
